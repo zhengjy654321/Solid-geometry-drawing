@@ -168,6 +168,9 @@
       return false;
     };
     const vis = S.objects.filter((o) => o.v && !o.err && !isHidden(o));
+    // "不可选中"的对象在屏幕上变淡（导出时不受影响）
+    const DIM = 0.35;
+    const dim = (id) => !exp && SG.isNoPick(S, id);
 
     // 场景尺度
     let ext = 1;
@@ -257,6 +260,7 @@
     /** 把三维折线按可见性拆分并加入显示列表 */
     function addPolyline(pts3, it) {
       if (pts3.length < 2) return;
+      if (it.id && dim(it.id)) it.alpha = (it.alpha == null ? 1 : it.alpha) * DIM;
       const runs = [];
       let cur = null;
       const emit = (a, b, visible) => {
@@ -363,7 +367,7 @@
       if (o.type === 'plane') {
         const cs = planeCorners(o.v, o.style.size);
         const p2 = cs.map(P2);
-        dl.fills.push({ k: 'poly', pts: p2, fill: h ? HL[h] : o.style.fillColor, alpha: h ? 0.22 : o.style.fillOpacity, z: cam.depth(V.centroid(cs)) });
+        dl.fills.push({ k: 'poly', pts: p2, fill: h ? HL[h] : o.style.fillColor, alpha: (h ? 0.22 : o.style.fillOpacity) * (dim(o.id) ? DIM : 1), z: cam.depth(V.centroid(cs)) });
         dl.hits.faces.push({ id: o.id, poly: p2, z: cam.depth(V.centroid(cs)), plane: true });
         const st = styleOf(o, o.style);
         addPolyline(cs.concat([cs[0]]), { color: st.color, width: st.width, mode: o.style.dash || 'auto', id: o.id, ignore: o.id, hit: false });
@@ -375,7 +379,7 @@
       } else if (o.type === 'polygon') {
         const p2 = o.v.pts.map(P2);
         const z = cam.depth(V.centroid(o.v.pts));
-        if (o.style.fill || h) dl.fills.push({ k: 'poly', pts: p2, fill: h ? HL[h] : o.style.fillColor, alpha: h ? (o.style.fill ? 0.35 : 0.16) : o.style.fillOpacity, z });
+        if (o.style.fill || h) dl.fills.push({ k: 'poly', pts: p2, fill: h ? HL[h] : o.style.fillColor, alpha: (h ? (o.style.fill ? 0.35 : 0.16) : o.style.fillOpacity) * (dim(o.id) ? DIM : 1), z });
         dl.hits.faces.push({ id: o.id, poly: p2, z });
         if (o.v.curve) {
           const st = styleOf(o, { color: '#1a1a1a', width: 1.5 });
@@ -395,7 +399,7 @@
       const c2 = P2(c);
       const rr = r * cam.scale;
       if (o.style.mode === 'shaded') {
-        dl.fills.push({ k: 'sphere', pts: o2, cx: c2[0], cy: c2[1], r: rr, color: o.style.color, alpha: o.style.opacity, z: cam.depth(c) - r });
+        dl.fills.push({ k: 'sphere', pts: o2, cx: c2[0], cy: c2[1], r: rr, color: o.style.color, alpha: o.style.opacity * (dim(o.id) ? DIM : 1), z: cam.depth(c) - r });
       }
       addPolyline(outline, { color: st.color, width: st.width, ignore: o.id, id: o.id });
       dl.hits.spheres.push({ id: o.id, cx: c2[0], cy: c2[1], r: rr });
@@ -520,7 +524,7 @@
       const dynamic = !exp && k && k.draggable && !o.locked && o.def.kind !== 'free';
       if (o.style.dot !== false && view.showDots !== false || h) {
         const r = (o.style.size || 3) * (h ? 1.4 : 1);
-        dl.points.push({ k: 'dot', x: p[0], y: p[1], r, fill: h ? HL[h] : dynamic ? '#1f6fd1' : o.style.color, stroke: dynamic && !h ? '#fff' : null, sw: 1 });
+        dl.points.push({ k: 'dot', x: p[0], y: p[1], r, fill: h ? HL[h] : dynamic ? '#1f6fd1' : o.style.color, stroke: dynamic && !h ? '#fff' : null, sw: 1, alpha: dim(o.id) ? DIM : undefined });
         if (h) dl.points.push({ k: 'dot', x: p[0], y: p[1], r: r + 4, fill: null, stroke: HL[h], sw: 1.2 });
       }
       dl.hits.points.push({ id: o.id, x: p[0], y: p[1] });

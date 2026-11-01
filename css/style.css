@@ -398,3 +398,38 @@ body.side-hidden #side { display: none; }
 .adv-body { margin-top: 6px; padding: 8px; border: 1px dashed var(--line); border-radius: 8px; }
 /* 仅 APK：顶部给状态栏留出空间（网页版不会加 native 类） */
 html.native body { padding-top: env(safe-area-inset-top, 0px); box-sizing: border-box; }
+
+/* AI 回复的 Markdown */
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol { margin: 0.35em 0; }
+.md ul, .md ol { padding-left: 1.4em; }
+.md h1, .md h2, .md h3, .md h4 { font-size: 1.05em; margin: 0.6em 0 0.3em; }
+.md table { border-collapse: collapse; margin: 0.4em 0; font-size: 0.95em; }
+.md th, .md td { border: 1px solid #cfd6de; padding: 2px 8px; }
+.md code { background: rgba(127,127,127,.15); padding: 0 4px; border-radius: 3px; }
+.md pre { background: rgba(127,127,127,.12); padding: 6px 8px; border-radius: 4px; overflow: auto; }
+.md pre code { background: none; padding: 0; }
+.md blockquote { margin: 0.4em 0; padding-left: 8px; border-left: 3px solid #cfd6de; color: #5d6b7a; }
+
+/* 画布上的"下一层 / 多选"按钮条 */
+#pickbar { position: absolute; z-index: 14; top: 46px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,.97); border: 1px solid var(--line); border-radius: 10px; padding: 4px 6px; box-shadow: 0 6px 18px rgba(0,0,0,.12); font-size: 13px; max-width: calc(100% - 16px); }
+#pickbar.hidden { display: none; }
+#pickbar button { border: 1px solid var(--line); background: #fff; border-radius: 7px; padding: 5px 10px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+#pickbar button.nl { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+#pickbar button.mt.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+#pickbar .lt { color: #445; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+/* 长按 / 右键弹出的候选列表 */
+.pickmenu { position: fixed; z-index: 1000; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.18); padding: 4px; min-width: 180px; max-width: 320px; max-height: 60vh; overflow: auto; }
+.pickmenu .pm-t { color: var(--muted); font-size: 12px; padding: 4px 8px; }
+.pickmenu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 6px; font-size: 14px; cursor: pointer; }
+.pickmenu button:hover { background: #eef4fc; }
+/* 多选时逐个列出的对象 */
+.multi-list { max-height: 45vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 6px; }
+.multi-list details { border-bottom: 1px solid var(--line); }
+.multi-list details:last-child { border-bottom: 0; }
+.multi-list summary { display: flex; align-items: center; gap: 6px; padding: 6px 8px; cursor: pointer; }
+.multi-list summary .nm { flex: 1; }
+.multi-list summary button { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 0 4px; }
+.multi-list .one { padding: 4px 8px 8px; }
+.olist .item.nopick .nm { opacity: .5; }

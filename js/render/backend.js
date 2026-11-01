@@ -70,6 +70,7 @@
       }
       case 'dot': {
         ctx.save();
+        if (it.alpha != null) ctx.globalAlpha = it.alpha;
         ctx.beginPath();
         ctx.arc(it.x, it.y, it.r, 0, Math.PI * 2);
         if (it.fill) { ctx.fillStyle = it.fill; ctx.fill(); }

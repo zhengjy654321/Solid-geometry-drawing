@@ -799,6 +799,15 @@
     }
   }
 
+  /** 对象是否"不可选中"（立体设为不可选中时，它的面、棱、顶点也一样） */
+  function isNoPick(S, id) {
+    const o = S.map.get(id);
+    if (!o) return false;
+    if (o.noPick) return true;
+    const p = o.parent ? S.map.get(o.parent) : o.def && o.def.kind === 'solidVertex' ? S.map.get(o.def.solid) : null;
+    return !!(p && p.noPick);
+  }
+  SG.isNoPick = isNoPick;
   SG.Kinds = Kinds;
   SG.Isect = Isect;
   SG.registerKind = reg;

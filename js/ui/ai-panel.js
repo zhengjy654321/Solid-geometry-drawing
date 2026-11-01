@@ -178,15 +178,15 @@
     renderAI(it, body, fix) {
       body.innerHTML = '';
       if (it.think) body.appendChild(h('details', null, h('summary', null, '思考过程'), h('div', { class: 'think' }, it.think)));
-      if (it.mode === 'chat') { body.appendChild(h('div', { class: 'chat-text' }, it.text || '')); return; }
+      if (it.mode === 'chat') { body.appendChild(SG.MD.el(it.text || '', 'chat-text')); return; }
       if (it.parseErr) {
         body.appendChild(h('div', { class: 'res-err' }, '无法解析 AI 的回复：' + it.parseErr));
         body.appendChild(h('details', null, h('summary', null, '原始回复'), h('pre', null, it.raw || '')));
         if (fix) body.appendChild(h('div', { class: 'btnrow' }, h('button', { onclick: () => fix('你上一次的回复不是合法的 JSON（' + it.parseErr + '），请严格按照要求的 JSON 格式重新输出。') }, '让 AI 重新输出')));
         return;
       }
-      if (it.text) body.appendChild(h('div', null, it.text));
-      if (it.thought) body.appendChild(h('details', null, h('summary', null, '作图思路'), h('div', null, it.thought)));
+      if (it.text) body.appendChild(SG.MD.el(it.text));
+      if (it.thought) body.appendChild(h('details', null, h('summary', null, '作图思路'), SG.MD.el(it.thought)));
       const cmds = it.cmds || [];
       if (cmds.length) body.appendChild(h('details', null, h('summary', null, '作图指令（' + cmds.length + ' 条）'), h('pre', null, JSON.stringify(cmds, null, 1))));
       if (it.ctls && it.ctls.length) body.appendChild(h('details', null, h('summary', null, '控件（' + it.ctls.length + ' 个）'), h('pre', null, JSON.stringify(it.ctls, null, 1))));
@@ -302,27 +302,34 @@
       this.sendBtn.textContent = '停止';
       const t0 = Date.now();
       const chatId = c.id;
-      let res;
+      let res, mdLatest = '', mdTimer = null;
       try {
         res = await SG.AIClient.chat({
           baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, model, provider: cfg.provider, think: cfg.think, effort: cfg.effort, messages, signal: ctrl.signal,
           onDelta: ({ content, reasoning }) => {
             if (reasoning) { det.style.display = ''; think.textContent = reasoning; think.scrollTop = think.scrollHeight; }
-            if (mode === 'chat' && content) body.textContent = content;
-            else body.textContent = content ? '正在生成作图指令…（' + content.length + ' 字）' : '思考中…（' + Math.round((Date.now() - t0) / 1000) + ' 秒）';
+            if (mode === 'chat' && content) {
+              // 边生成边显示：限制刷新频率，每次把已收到的全部内容重新渲染
+              mdLatest = content;
+              if (!mdTimer) mdTimer = setTimeout(() => { mdTimer = null; if (!body.isConnected) return; body.className = 'md chat-text'; body.innerHTML = SG.MD.render(mdLatest); this.log.scrollTop = this.log.scrollHeight; }, 120);
+            } else body.textContent = content ? '正在生成作图指令…（' + content.length + ' 字）' : '思考中…（' + Math.round((Date.now() - t0) / 1000) + ' 秒）';
             this.log.scrollTop = this.log.scrollHeight;
           },
         });
       } catch (e) {
+        clearTimeout(mdTimer); mdTimer = 1; // 阻止之后的渲染
         this.busy = null;
         this.sendBtn.textContent = '发送';
+        body.className = '';
         if (e.name === 'AbortError') { body.textContent = '已停止。'; return; }
         body.innerHTML = '';
         body.appendChild(h('span', { class: 'res-err' }, '请求失败：' + e.message));
         return;
       }
+      clearTimeout(mdTimer); mdTimer = 1;
       this.busy = null;
       this.sendBtn.textContent = '发送';
+      body.className = '';
       if (this.curId !== chatId) return; // 已切换到别的对话
       det.remove();
       const ctx = withProblem ? '（当时的题目与图形已省略）\n' : '（当时的图形已省略）\n';

@@ -183,7 +183,12 @@
       return;
     }
     if (sel.length > 1) return renderMulti(app, pane, sel);
-    const o = sel[0];
+    renderSingle(app, pane, sel[0]);
+  }
+
+  /** 单个对象的全部属性（多选时也用于逐个列出） */
+  function renderSingle(app, pane, o) {
+    const S = app.S;
     const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '多边形 / 面', plane: '平面', circle: '圆', sphere: '球', solid: '立体', fold: '翻折', measure: '度量', trace: '轨迹', mark: '标注' }[o.type];
     // 名称
     const nameInp = h('input', { type: 'text', value: o.name || '', placeholder: S.displayName(o) });
@@ -204,6 +209,7 @@
       styleSec.push(check('显示标签', st.label, (v) => S_('标签', () => { st.label = v; })));
     }
     styleSec.push(check('隐藏', o.hidden, (v) => S_('隐藏', () => { o.hidden = v; })));
+    styleSec.push(check('不可选中（点击会穿过它）', !!o.noPick, (v) => S_('不可选中', () => { if (v) o.noPick = true; else delete o.noPick; })));
 
     switch (o.type) {
       case 'point': pointProps(app, pane, o); break;
@@ -496,18 +502,72 @@
     }
   }
 
+  const multiOpen = new Set(); // 多选时展开着的对象
+  /** 删除前统计会一起删掉多少个对象 */
+  function removalCount(app, ids) {
+    const snap = app.snapshot();
+    let n = 0;
+    try { n = app.S.remove(ids).size; } finally { app.restore(snap); }
+    return n;
+  }
+  async function confirmRemove(app, ids) {
+    const n = removalCount(app, ids);
+    if (n > ids.length) {
+      const ok = await UI.modal('删除', h('div', null, '有 ' + (n - ids.length) + ' 个对象依赖于选中的对象，将同时删除 ' + n + ' 个对象。确定吗？'), [{ label: '取消', value: false }, { label: '删除', primary: true, value: true }]);
+      if (!ok) return;
+    }
+    app.change('删除', () => app.S.remove(ids));
+  }
+  /** 三态勾选框：全部 / 部分（显示为"多种"）/ 没有 */
+  function check3(label, vals, onchange) {
+    const all = vals.every(Boolean), none = !vals.some(Boolean);
+    const inp = h('input', { type: 'checkbox', checked: all, onchange: (e) => onchange(e.target.checked) });
+    inp.indeterminate = !all && !none;
+    return h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', marginRight: '10px', cursor: 'pointer' } }, inp, label + (!all && !none ? '（多种）' : ''));
+  }
+
   function renderMulti(app, pane, sel) {
+    const S = app.S;
     const S_ = (label, fn) => app.change(label, fn);
-    pane.appendChild(sec('已选择 ' + sel.length + ' 个对象', h('div', { class: 'info' }, sel.map((o) => app.S.displayName(o)).join('、'))));
-    pane.appendChild(field('颜色', swatches(app, null, (c) => S_('颜色', () => { for (const o of sel) { if (o.type === 'polygon') { o.style.fillColor = c; o.style.fill = true; } else o.style.color = c; } }))));
+    const same = (arr) => arr.length && arr.every((v) => v === arr[0]);
+    pane.appendChild(sec('已选择 ' + sel.length + ' 个对象　·　共同属性（同时修改全部）'));
+    // 颜色
+    const colOf = (o) => (o.type === 'polygon' || o.type === 'plane' ? o.style.fillColor : o.style.color);
+    const cols = sel.map(colOf);
+    pane.appendChild(field('颜色' + (same(cols) ? '' : '（多种）'), swatches(app, same(cols) ? cols[0] : null, (c) => S_('颜色', () => { for (const o of sel) { if (o.type === 'polygon') { o.style.fillColor = c; o.style.fill = true; } else if (o.type === 'plane') o.style.fillColor = c; else o.style.color = c; } }))));
+    // 线型、线宽（仅线）
     const lines = sel.filter((o) => SG.LINE_TYPES.has(o.type));
-    if (lines.length) pane.appendChild(field('线型', h('select', { onchange: (e) => S_('线型', () => { for (const o of lines) o.style.dash = e.target.value; }) },
-      [['', '—'], ['auto', '自动'], ['solid', '实线'], ['dashed', '虚线']].map(([v, l]) => h('option', { value: v }, l)))));
+    if (lines.length) {
+      const ds = lines.map((o) => o.style.dash || 'auto');
+      pane.appendChild(field('线型', h('select', { onchange: (e) => { if (e.target.value) S_('线型', () => { for (const o of lines) o.style.dash = e.target.value; }); } },
+        (same(ds) ? [] : [['', '多种']]).concat([['auto', '自动'], ['solid', '实线'], ['dashed', '虚线']]).map(([v, l]) => h('option', { value: v, selected: same(ds) ? ds[0] === v : v === '' }, l)))));
+      const ws = lines.map((o) => o.style.width);
+      pane.appendChild(field('线宽' + (same(ws) ? '' : '（多种）'), h('input', { type: 'range', min: 0.5, max: 4, step: 0.1, value: same(ws) ? ws[0] : 1.5, onchange: (e) => S_('线宽', () => { for (const o of lines) o.style.width = +e.target.value; }) })));
+    }
+    const lab = sel.filter((o) => 'label' in o.style);
+    pane.appendChild(h('div', null,
+      lab.length ? check3('显示标签', lab.map((o) => !!o.style.label), (v) => S_('标签', () => { for (const o of lab) o.style.label = v; })) : null,
+      check3('隐藏', sel.map((o) => !!o.hidden), (v) => S_('隐藏', () => { for (const o of sel) o.hidden = v; })),
+      check3('不可选中', sel.map((o) => !!o.noPick), (v) => S_('不可选中', () => { for (const o of sel) { if (v) o.noPick = true; else delete o.noPick; } }))));
     pane.appendChild(h('div', { class: 'btnrow' },
-      h('button', { onclick: () => S_('标签', () => { for (const o of sel) o.style.label = true; }) }, '显示标签'),
-      h('button', { onclick: () => S_('标签', () => { for (const o of sel) o.style.label = false; }) }, '隐藏标签'),
-      h('button', { onclick: () => S_('隐藏', () => { for (const o of sel) o.hidden = true; }) }, '隐藏'),
-      h('button', { class: 'danger', onclick: () => S_('删除', () => app.S.remove(sel.map((o) => o.id))) }, '删除')));
+      h('button', { class: 'danger', onclick: () => confirmRemove(app, sel.map((o) => o.id)) }, '全部删除')));
+    // 逐个列出
+    pane.appendChild(sec('各个对象（点开单独修改）'));
+    const list = h('div', { class: 'multi-list' });
+    for (const o of sel) {
+      const body = h('div', { class: 'one' });
+      const det = h('details', { open: multiOpen.has(o.id) },
+        h('summary', null, h('span', { class: 'nm', html: UI.nameHTML(app.ui ? app.ui.shortName(o.id) : S.displayName(o)) }),
+          h('button', { title: '从选择中去掉（不删除对象）', onclick: (e) => { e.preventDefault(); e.stopPropagation(); app.hover = null; app.select(app.sel.filter((id) => id !== o.id)); } }, '✕')),
+        body);
+      const fill = () => { if (det.open && !body.childNodes.length) renderSingle(app, body, o); };
+      det.addEventListener('toggle', () => { if (det.open) multiOpen.add(o.id); else multiOpen.delete(o.id); fill(); });
+      det.addEventListener('pointerenter', () => { app.hover = o.id; app.render(); });
+      det.addEventListener('pointerleave', () => { app.hover = null; app.render(); });
+      fill();
+      list.appendChild(det);
+    }
+    pane.appendChild(list);
   }
 
   // ------------------------------------------------------------ 对象列表
@@ -525,8 +585,10 @@
     pane.innerHTML = '';
     if (!S.objects.length) { pane.appendChild(h('div', { class: 'empty' }, '画布是空的。')); return; }
     const hiddenCount = S.objects.filter((o) => o.hidden).length;
+    const noPickCount = S.objects.filter((o) => o.noPick).length;
     pane.appendChild(h('div', { class: 'btnrow' },
       h('button', { onclick: () => app.emit('toggleLabels') }, '全部点标签'),
+      noPickCount ? h('button', { onclick: () => app.change('恢复可选', () => { for (const o of S.objects) delete o.noPick; }) }, '全部恢复可选 (' + noPickCount + ')') : null,
       hiddenCount ? h('button', { onclick: () => app.change('显示', () => { for (const o of S.objects) if (o.type !== 'plane' || o.name) o.hidden = false; }) }, '显示全部隐藏对象 (' + hiddenCount + ')') : null));
     const list = h('div', { class: 'olist' });
     for (const [title, pred] of GROUPS) {
@@ -534,7 +596,7 @@
       if (!items.length) continue;
       list.appendChild(h('div', { class: 'grp' }, title + '（' + items.length + '）'));
       for (const o of items) {
-        const row = h('div', { class: 'item' + (app.sel.includes(o.id) ? ' sel' : ''), onclick: (e) => app.select(o.id, e.shiftKey || e.ctrlKey) },
+        const row = h('div', { class: 'item' + (app.sel.includes(o.id) ? ' sel' : '') + (SG.isNoPick(S, o.id) ? ' nopick' : ''), title: SG.isNoPick(S, o.id) ? '不可选中（在属性里可以关掉）' : null, onclick: (e) => app.select(o.id, e.shiftKey || e.ctrlKey) },
           h('button', { class: o.hidden ? 'off' : '', title: o.hidden ? '显示' : '隐藏', onclick: (e) => { e.stopPropagation(); app.change('隐藏', () => { o.hidden = !o.hidden; }); } }, '👁'),
           h('span', { class: 'nm', html: UI.nameHTML(S.displayName(o)) }),
           h('span', { class: 'ds' + (o.err ? ' err' : ''), title: o.err || describeDef(S, o.def) }, o.err ? '无效：' + o.err : describeDef(S, o.def)),
@@ -567,5 +629,5 @@
     }
   }
 
-  SG.Panels = { renderProps, renderObjects, renderMeasures, describeDef, Anim, solveDialog, evalExpr };
+  SG.Panels = { confirmRemove, renderProps, renderObjects, renderMeasures, describeDef, Anim, solveDialog, evalExpr };
 })(globalThis.SG = globalThis.SG || {});
