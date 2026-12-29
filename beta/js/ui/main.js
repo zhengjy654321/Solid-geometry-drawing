@@ -115,7 +115,9 @@
     const wp = h('div', { class: 'opt wp dropdown' },
       h('span', { style: { color: '#6b7785' } }, '工作面：'),
       h('button', { class: 'dd-toggle', style: { border: 'none' } }, app.workPlaneLabel() + ' ▾'),
-      h('div', { class: 'dd-menu', style: { right: 0, left: 'auto' } }, workButtons()));
+      h('div', { class: 'dd-menu', style: { right: 0, left: 'auto' } }, workButtons()),
+      // 工作面不是默认底面时会显示参考网格，这里可以直接开关（与"显示 → 工作面网格"是同一个设置）
+      app.work.kind === 'xy' && !app.work.h ? null : h('button', { class: 'wgrid' + (app.view.workGrid ? ' on' : ''), title: '显示 / 隐藏工作面的参考网格（只影响显示，不影响画图）', onclick: () => { app.view.workGrid = !app.view.workGrid; app.saveSettings(); buildChecks(); buildToolOpts(); app.render(); } }, '网格：' + (app.view.workGrid ? '开' : '关')));
     toolopts.appendChild(wp);
   }
 
@@ -125,7 +127,7 @@
     checks.innerHTML = '';
     const items = [['axes', '坐标轴'], ['axisNumbers', '坐标轴刻度数字'], ['ground', '底面网格'], ['grid3d', '立体网格（三个坐标面）'], ['coords', '显示点的坐标'], ['workGrid', '工作面网格'], ['showDots', '顶点圆点']];
     for (const [k, label] of items) {
-      checks.appendChild(h('label', null, h('input', { type: 'checkbox', checked: app.view[k] !== false && !!app.view[k], onchange: (e) => { app.view[k] = e.target.checked; app.saveSettings(); app.render(); } }), label));
+      checks.appendChild(h('label', null, h('input', { type: 'checkbox', checked: app.view[k] !== false && !!app.view[k], onchange: (e) => { app.view[k] = e.target.checked; app.saveSettings(); if (k === 'workGrid') buildToolOpts(); app.render(); } }), label));
     }
     checks.appendChild(h('div', { class: 'sep' }));
     checks.appendChild(h('div', { class: 'row', style: { color: '#6b7785' } }, '被遮挡的线：'));

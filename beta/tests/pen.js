@@ -29,6 +29,18 @@ const shots = process.argv[2];
   await ev(() => { SG.AIPrompt.execute(SG.app, [{ op: 'solid', shape: 'cube', a: 2 }, { op: 'labels', show: true }]); SG.app.fit(); });
   await wait(150);
 
+  step('工作面参考网格可以直接开关');
+  assert.ok(!(await page.isVisible('#toolopts .wgrid')), '默认底面没有参考网格，不显示开关');
+  await ev(() => SG.app.setWork({ kind: 'ref', ref: SG.app.S.objects.find((o) => o.type === 'polygon').id }));
+  const wg = () => ev(() => [!!SG.app.viewOptions(false).workPlane, SG.app.work.kind]);
+  assert.deepStrictEqual(await wg(), [true, 'ref']);
+  if (shots) { await wait(); await page.screenshot({ path: shots + '/g1.png' }); }
+  await page.click('#toolopts .wgrid');
+  assert.deepStrictEqual(await wg(), [false, 'ref'], '关掉网格，工作面不变');
+  if (shots) { await wait(); await page.screenshot({ path: shots + '/g2.png' }); }
+  await page.click('#toolopts .wgrid'); assert.deepStrictEqual(await wg(), [true, 'ref']);
+  await ev(() => SG.app.setWork({ kind: 'xy', h: 0 })); await wait();
+
   step('写字：固定在屏幕上，旋转不动，缩放跟着走');
   await page.click('#toolbar .cat[title="画笔"]');
   assert.ok(await page.isVisible('#penbar'));
