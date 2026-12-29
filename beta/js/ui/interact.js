@@ -1,0 +1,1054 @@
+/*
+ * 画布交互：命中检测、吸附建点、工具状态机、拖动点、旋转/平移/缩放视角、键盘快捷键。
+ */
+(function (SG) {
+  'use strict';
+  const { V, G, UI } = SG;
+  const { h } = UI;
+  const FRACS = [[1 / 2, '中点'], [1 / 3, '三等分点'], [2 / 3, '三等分点'], [1 / 4, '四等分点'], [3 / 4, '四等分点']];
+
+  function distToSeg2(p, a, b) {
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const l2 = dx * dx + dy * dy;
+    let t = l2 < 1e-9 ? 0 : ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2;
+    const tc = Math.max(0, Math.min(1, t));
+    return { d: Math.hypot(p[0] - a[0] - dx * tc, p[1] - a[1] - dy * tc), t, tc };
+  }
+
+  class Interact {
+    constructor(app) {
+      this.app = app;
+      this.toolId = 'select';
+      this.picked = [];      // 已完成的输入
+      this.pickPos = [];     // 每个输入的单击位置（三维）
+      this.partial = [];     // 当前输入的部分点（如直线的两点、平面的三点）
+      this.opts = {};        // 各工具选项
+      this.drag = null;
+      this.down = null;
+      this.mouse = null;
+      this.status = '';
+      this.bind();
+    }
+
+    get tool() { return SG.Tools.byId[this.toolId]; }
+    get S() { return this.app.S; }
+    get cam() { return this.app.cam; }
+
+    // ------------------------------------------------------------ 工具切换
+    setTool(id) {
+      const t = SG.Tools.byId[id];
+      if (!t) return;
+      if (t.action) { t.activate(this.app); return; }
+      this.toolId = id;
+      this.clearLayer();
+      this.reset();
+      if (id !== 'select' && this.app.sel.length) this.app.select([]);
+      if (!this.opts[id]) {
+        this.opts[id] = {};
+        for (const o of t.options || []) this.opts[id][o.key] = o.def;
+      }
+      this.app.emit('tool', id);
+      this.updateStatus();
+    }
+    reset() {
+      this.picked = [];
+      this.pickPos = [];
+      this.partial = [];
+      this.app.pickHL = [];
+      this.app.preview = [];
+      this.app.render();
+      this.updateStatus();
+    }
+    currentInput() {
+      const t = this.tool;
+      if (!t || !t.inputs || !t.inputs.length) return null;
+      if (t.variadic) return t.inputs[0];
+      return t.inputs[this.picked.length] || null;
+    }
+
+    // ------------------------------------------------------------ 命中检测
+    hitAll(x, y) {
+      const dl = this.app.dl;
+      const out = { point: null, line: null, face: null, sphere: null, label: null };
+      if (!dl) return out;
+      let best = 10;
+      const ok = (id) => this.pickable(id);
+      for (const p of dl.hits.points) {
+        if (!ok(p.id)) continue;
+        const d = Math.hypot(p.x - x, p.y - y);
+        if (d < best) { best = d; out.point = p.id; out.pointDist = d; }
+      }
+      for (const lb of dl.hits.labels || []) {
+        if (!ok(lb.id)) continue;
+        if (x >= lb.x && x <= lb.x + lb.w && y >= lb.y && y <= lb.y + lb.h) { out.label = lb.id; out.labelIsText = !!lb.label; }
+      }
+      best = 6;
+      for (const l of dl.hits.lines) {
+        if (!ok(l.id)) continue;
+        for (let i = 0; i + 1 < l.pts.length; i++) {
+          const r = distToSeg2([x, y], l.pts[i], l.pts[i + 1]);
+          if (r.d < best) { best = r.d; out.line = l.id; out.lineT = r.tc; out.lineSeg = i; out.linePts = l.pts; }
+        }
+      }
+      let bz = -Infinity;
+      for (const f of dl.hits.faces) {
+        if (ok(f.id) && G.pointInPoly2([x, y], f.poly) && f.z > bz) { bz = f.z; out.face = f.id; }
+      }
+      let br = Infinity;
+      for (const s of dl.hits.spheres) {
+        const d = Math.hypot(s.cx - x, s.cy - y);
+        if (ok(s.id) && d < s.r && s.r < br) { br = s.r; out.sphere = s.id; }
+      }
+      return out;
+    }
+
+    pickable(id) { return !!id && !SG.isNoPick(this.S, id); }
+
+    /**
+     * 光标处的全部对象，按"从外到内"排好：点 → 线 → 面（近的在前；同一平面上大的在前）→ 球。
+     * 返回 [{id, kind}]，kind 为 point / line / face / sphere。
+     */
+    candidates(x, y) {
+      const dl = this.app.dl, S = this.S;
+      if (!dl) return [];
+      const out = [], seen = new Set();
+      const add = (id, kind) => { if (!this.pickable(id) || seen.has(id) || !S.map.get(id)) return; seen.add(id); out.push({ id, kind }); };
+      dl.hits.points.map((p) => ({ id: p.id, d: Math.hypot(p.x - x, p.y - y) })).filter((p) => p.d < 10).sort((a, b) => a.d - b.d).forEach((p) => add(p.id, 'point'));
+      const ls = new Map();
+      for (const l of dl.hits.lines) {
+        for (let i = 0; i + 1 < l.pts.length; i++) {
+          const d = distToSeg2([x, y], l.pts[i], l.pts[i + 1]).d;
+          if (d < 6 && (!ls.has(l.id) || d < ls.get(l.id))) ls.set(l.id, d);
+        }
+      }
+      Array.from(ls.keys()).sort((a, b) => ls.get(a) - ls.get(b)).forEach((id) => add(id, 'line'));
+      const planeOf = (o) => (o.type === 'polygon' ? o.v.plane : o.v);
+      const area = (o) => (o.type === 'polygon' ? SG.G.polyArea(o.v.pts) : Infinity);
+      const coplanar = (a, b) => {
+        const p = planeOf(a), q = planeOf(b);
+        if (!p || !q || !p.n || !q.n) return false;
+        return V.len(V.cross(p.n, q.n)) < 1e-6 && Math.abs(V.dot(p.n, V.sub(q.o, p.o))) < 1e-6 * (1 + V.len(p.o) + V.len(q.o));
+      };
+      const fs = dl.hits.faces.filter((f) => G.pointInPoly2([x, y], f.poly)).map((f) => ({ f, o: S.map.get(f.id) })).filter((r) => r.o && r.o.v);
+      fs.sort((a, b) => (coplanar(a.o, b.o) ? area(b.o) - area(a.o) : b.f.z - a.f.z));
+      fs.forEach((r) => add(r.f.id, 'face'));
+      dl.hits.spheres.filter((s) => Math.hypot(s.cx - x, s.cy - y) < s.r).sort((a, b) => a.r - b.r).forEach((s) => add(s.id, 'sphere'));
+      return out;
+    }
+    /** 简短的对象说明，例如"面 EFGH（立方体 ABCD-EFGH）" */
+    shortName(id) {
+      const S = this.S, o = S.map.get(id);
+      if (!o) return '';
+      const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '面', plane: '平面', circle: '圆', sphere: '球', solid: '立体', trace: '轨迹', mark: '标注', measure: '度量' }[o.type] || '';
+      const pid = o.parent || (o.def && o.def.kind === 'solidVertex' ? o.def.solid : null);
+      const par = pid && S.map.get(pid);
+      return (typeName + ' ' + S.displayName(o)).trim() + (par ? '（' + S.displayName(par) + '）' : '');
+    }
+
+    /** 选择工具下的命中优先级 */
+    hitAny(x, y) {
+      const h = this.hitAll(x, y);
+      return h.point || h.line || h.face || h.sphere || null;
+    }
+
+    // ------------------------------------------------------------ 吸附
+    snap(x, y, ev) {
+      const S = this.S, cam = this.cam;
+      const hits = this.hitAll(x, y);
+      const noObj = ev && ev.altKey;
+      if (hits.point && !noObj) {
+        const o = S.map.get(hits.point);
+        return { kind: 'point', id: o.id, pos: o.v, text: '点 ' + o.name };
+      }
+      if (!noObj) {
+        const is = this.snapIntersection(x, y);
+        if (is) return is;
+      }
+      for (const id of noObj ? [] : [hits.line, hits.face, hits.sphere]) {
+        const r = id && this.snapFor(id, x, y);
+        if (r) return r;
+      }
+      // 工作面
+      const wp = this.app.workPlane();
+      let q = cam.rayPlane(x, y, wp);
+      if (!q) return null;
+      const view = this.app.view;
+      if (view.snapGrid && !(ev && ev.altKey)) q = this.gridSnap(q, wp);
+      const fmt = (v) => SG.Exact.fmtNum(v, 2);
+      return { kind: 'work', pos: q, text: '工作面上 (' + q.map(fmt).join(', ') + ')' };
+    }
+    /** 在指定的线、圆、面或球上取光标处的点；不适用时返回 null */
+    snapFor(id, x, y) {
+      const S = this.S, cam = this.cam;
+      const o = S.map.get(id);
+      if (!o || !o.v) return null;
+      {
+        if (SG.LINE_TYPES.has(o.type)) {
+          const a2 = cam.project(o.v.a), b2 = cam.project(o.v.b);
+          const r = distToSeg2([x, y], a2, b2);
+          let t = o.type === 'segment' ? r.tc : r.t;
+          const len2 = Math.hypot(b2[0] - a2[0], b2[1] - a2[1]);
+          let text = '在 ' + S.displayName(o) + ' 上';
+          let nice = false;
+          for (const [f, nm] of FRACS) {
+            if (Math.abs(t - f) * len2 < 7) { t = f; text = S.displayName(o) + ' 的' + nm + '（t = ' + SG.Exact.recognize(f) + '）'; nice = true; break; }
+          }
+          return { kind: 'onLine', a: o.def.a, b: o.def.b, t, mode: o.type === 'segment' ? 'seg' : 'line', nice, pos: V.lerp(o.v.a, o.v.b, t), text };
+        }
+        if (o && o.type === 'circle') {
+          const C = o.v;
+          const pl = G.planePN(C.c, C.n);
+          const q = cam.rayPlane(x, y, pl) || C.c;
+          const w = V.sub(q, C.c);
+          let ang = (Math.atan2(V.dot(w, C.v), V.dot(w, C.u)) * 180) / Math.PI;
+          return { kind: 'onCircle', circle: o.id, ang, pos: V.add(C.c, V.add(V.scale(C.u, C.r * Math.cos(ang * SG.D2R)), V.scale(C.v, C.r * Math.sin(ang * SG.D2R)))), text: '在圆上' };
+        }
+      }
+      if (o.type === 'polygon' || o.type === 'plane') {
+        const pl = o.type === 'polygon' ? o.v.plane : o.v;
+        const q = cam.rayPlane(x, y, pl);
+        if (q) return { kind: 'onFace', ref: o.id, pos: q, text: '在面 ' + S.displayName(o) + ' 上' };
+        return null;
+      }
+      if (o.type === 'sphere') {
+        const r = cam.ray(x, y);
+        const c = o.v.c, R = o.v.r;
+        const oc = V.sub(r.o, c);
+        const b = V.dot(oc, r.d), cc = V.len2(oc) - R * R;
+        const disc = b * b - cc;
+        if (disc >= 0) {
+          const s = -b + Math.sqrt(disc);
+          const q = V.addScaled(r.o, r.d, s);
+          const w = V.norm(V.sub(q, c));
+          return { kind: 'onSphere', sphere: o.id, th: (Math.atan2(w[1], w[0]) * 180) / Math.PI, ph: (Math.asin(Math.max(-1, Math.min(1, w[2]))) * 180) / Math.PI, pos: q, text: '在球面上' };
+        }
+      }
+      return null;
+    }
+    /** 光标处所有可以放点的位置（外层在前），用于"下一层"切换 */
+    snapsAt(x, y, first) {
+      const key = (sn) => sn.kind + ':' + (sn.ref || sn.circle || sn.sphere || (sn.a ? sn.a + '-' + sn.b : '') || sn.id || '');
+      const out = first ? [first] : [];
+      const seen = new Set(out.map(key));
+      for (const c of this.candidates(x, y)) {
+        if (c.kind === 'point') continue;
+        const sn = this.snapFor(c.id, x, y);
+        if (sn && !seen.has(key(sn))) { seen.add(key(sn)); out.push(sn); }
+      }
+      return out;
+    }
+    /** 光标附近两条曲线（直线、圆）的交点 */
+    snapIntersection(x, y) {
+      const S = this.S, cam = this.cam, dl = this.app.dl;
+      if (!dl) return null;
+      const near = new Map();
+      for (const l of dl.hits.lines) {
+        const o = S.map.get(l.id);
+        if (!o || !o.v || !(SG.LINE_TYPES.has(o.type) || o.type === 'circle') || !this.pickable(o.id)) continue;
+        for (let i = 0; i + 1 < l.pts.length; i++) {
+          const d = distToSeg2([x, y], l.pts[i], l.pts[i + 1]).d;
+          if (d < 14 && (!near.has(o.id) || near.get(o.id) > d)) near.set(o.id, d);
+        }
+      }
+      const ids = Array.from(near.keys()).sort((a, b) => near.get(a) - near.get(b)).slice(0, 6);
+      let best = null;
+      const I = SG.Isect;
+      const consider = (pts, mk, text) => {
+        (pts || []).forEach((p, w) => {
+          const s2 = cam.project(p);
+          const d = Math.hypot(s2[0] - x, s2[1] - y);
+          if (d < 10 && (!best || d < best.d)) best = { d, kind: 'isect', def: mk(w), pos: p, text };
+        });
+      };
+      for (let i = 0; i < ids.length; i++) {
+        for (let j = i + 1; j < ids.length; j++) {
+          let a = S.map.get(ids[i]), b = S.map.get(ids[j]);
+          const isL = (o) => SG.LINE_TYPES.has(o.type);
+          if (!isL(a) && isL(b)) [a, b] = [b, a];
+          const nm = S.displayName(a) + ' 与 ' + S.displayName(b) + ' 的交点';
+          if (isL(a) && isL(b)) {
+            if (a.def.a === b.def.a || a.def.a === b.def.b || a.def.b === b.def.a || a.def.b === b.def.b) continue;
+            consider(I.lineLine(a.v.a, a.v.b, b.v.a, b.v.b), () => ({ kind: 'intersect', a: a.id, b: b.id, btype: 'line' }), nm);
+          } else if (isL(a)) consider(I.lineCircle(a.v.a, a.v.b, b.v), (w) => ({ kind: 'intersectLC', line: a.id, circle: b.id, which: w }), nm);
+          else consider(I.circleCircle(a.v, b.v), (w) => ({ kind: 'intersectCC', c1: a.id, c2: b.id, which: w }), nm);
+        }
+      }
+      return best;
+    }
+    gridSnap(q, wp) {
+      const st = this.app.view.snapStep || 0.5;
+      const w = this.app.work;
+      if (w.kind !== 'ref') {
+        const ax = { xy: 2, xz: 1, yz: 0 }[w.kind];
+        return q.map((v, i) => (i === ax ? v : Math.round(v / st) * st));
+      }
+      const c = wp.center || wp.o;
+      const d = V.sub(q, c);
+      const u = Math.round(V.dot(d, wp.u) / st) * st, v = Math.round(V.dot(d, wp.v) / st) * st;
+      return V.add(c, V.add(V.scale(wp.u, u), V.scale(wp.v, v)));
+    }
+    /** 根据吸附结果创建点，返回点 id */
+    materialize(sn) {
+      if (!sn) return null;
+      if (sn.kind === 'point') return sn.id;
+      return this.app.change('新建点', () => {
+        const r = this.snapDef(sn);
+        return this.app.C.addPoint(r.def, r.opts).id;
+      });
+    }
+    /** 吸附结果对应的点定义 */
+    snapDef(sn) {
+      const S = this.S;
+      const onPlane = (ref) => {
+        const pl = S.ctx.plane(ref);
+        const w = V.sub(sn.pos, pl.o);
+        return { kind: 'onPlane', plane: ref, u: V.dot(w, pl.u), v: V.dot(w, pl.v) };
+      };
+      if (sn.kind === 'isect') return { def: sn.def, opts: { locked: true } };
+      if (sn.kind === 'onLine') return { def: { kind: 'onLine', a: sn.a, b: sn.b, t: sn.t, mode: sn.mode }, opts: { locked: !!sn.nice } };
+      if (sn.kind === 'onCircle') return { def: { kind: 'onCircle', circle: sn.circle, ang: sn.ang }, opts: {} };
+      if (sn.kind === 'onSphere') return { def: { kind: 'onSphere', sphere: sn.sphere, th: sn.th, ph: sn.ph }, opts: {} };
+      if (sn.kind === 'onFace') return { def: onPlane(sn.ref), opts: {} };
+      const wk = this.app.work;
+      if (wk.kind === 'ref') return { def: onPlane(wk.ref), opts: {} };
+      const r = (v) => Math.round(v * 1e9) / 1e9;
+      return { def: { kind: 'free', x: r(sn.pos[0]), y: r(sn.pos[1]), z: r(sn.pos[2]) }, opts: {} };
+    }
+
+    // ------------------------------------------------------------ 输入解析
+    /** 当前输入能接受哪个对象；返回 {ok, value} / {partial: pointId} / null */
+    accept(input, hits, x, y, ev) {
+      const S = this.S;
+      const obj = (id) => (id ? S.map.get(id) : null);
+      const P = obj(hits.point), Lo = obj(hits.line), Fo = obj(hits.face), Sp = obj(hits.sphere);
+      switch (input.type) {
+        case 'point':
+          if (P) return { value: P.id };
+          if (input.create) return { create: true };
+          return null;
+        case 'line':
+          if (P) return { partial: P.id, need: 2 };
+          if (Lo && SG.LINE_TYPES.has(Lo.type)) return { value: Lo.id };
+          if (input.create !== false && this.partial.length) return { create: true, partialCreate: true, need: 2 };
+          return null;
+        case 'lcs':
+          if (Lo && (SG.LINE_TYPES.has(Lo.type) || Lo.type === 'circle' || Lo.type === 'sphere')) return { value: Lo.id };
+          if (Sp) return { value: Sp.id };
+          return null;
+        case 'pl':
+          if (P) return { value: P.id };
+          if (Lo && SG.LINE_TYPES.has(Lo.type)) return { value: Lo.id };
+          return null;
+        case 'plane':
+          if (P) return { partial: P.id, need: 3 };
+          if (this.partial.length) return null;
+          if (Fo && (Fo.type === 'polygon' || Fo.type === 'plane')) return { value: Fo.id };
+          if (Lo && Lo.type === 'circle') return { value: Lo.id };
+          return null;
+        case 'ptOrFace': // 点或面（笔记改挂）
+          if (P) return { value: P.id };
+          if (Fo && (Fo.type === 'polygon' || Fo.type === 'plane')) return { value: Fo.id };
+          return null;
+        case 'polygon':
+          if (Fo && Fo.type === 'polygon') return { value: Fo.id };
+          return null;
+        case 'solid': {
+          for (const o of [Lo, Fo, P]) {
+            if (!o) continue;
+            if (o.type === 'solid') return { value: o.id };
+            if (o.parent && S.map.get(o.parent) && S.map.get(o.parent).type === 'solid') return { value: o.parent };
+            if (o.type === 'point' && o.def.kind === 'solidVertex') return { value: o.def.solid };
+          }
+          return null;
+        }
+        case 'sphere':
+          if (Lo && Lo.type === 'sphere') return { value: Lo.id };
+          if (Sp) return { value: Sp.id };
+          return null;
+        case 'circle':
+          if (Lo && Lo.type === 'circle') return { value: Lo.id };
+          return null;
+        default:
+          return null;
+      }
+    }
+
+    // ------------------------------------------------------------ 单击（工具）
+    toolClick(x, y, ev, over) {
+      const t = this.tool;
+      if (t.click) { t.click(this.app, this, x, y, ev); return; }
+      const input = this.currentInput();
+      if (!input) return;
+      this.clearLayer();
+      this.lastClick = [x, y];
+      const hits = (over && over.hits) || this.hitAll(x, y);
+      // 多边形：单击第一个点闭合
+      if (t.variadic === 'closed' && this.picked.length >= 3 && hits.point === this.picked[0]) return this.finishVariadic();
+      if (t.variadic === 'open' && this.picked.length >= 2 && hits.point === this.picked[this.picked.length - 1]) return this.finishVariadic();
+      const r = this.accept(input, hits, x, y, ev);
+      if (!r) { this.flash('这里没有可选的对象：' + this.inputHint(input)); return; }
+      let value = r.value;
+      if (r.create) {
+        const sn = (over && over.sn) || this.snap(x, y, ev);
+        const id = this.materialize(sn);
+        if (!id) return;
+        // 这个位置下面还有别的面、线：显示"下一层"
+        if (sn && sn.kind !== 'point') {
+          const snaps = this.snapsAt(x, y, sn);
+          if (snaps.length > 1) this.setLayer({ mode: 'create', x, y, snaps, idx: 0, pointId: id });
+        }
+        if (r.partialCreate) { r.partial = id; } else value = id;
+      }
+      if (r.partial) {
+        if (this.partial.includes(r.partial)) return;
+        this.partial.push(r.partial);
+        if (this.partial.length < r.need) { this.app.pickHL = this.picked.flat().concat(this.partial); this.updateStatus(); this.app.render(); return; }
+        value = this.partial.slice();
+        this.partial = [];
+      }
+      if (t.variadic === 'set' && this.picked.includes(value)) { this.picked = this.picked.filter((x) => x !== value); }
+      else {
+        this.picked.push(value);
+        // 记录单击位置（翻折时用于判断折起哪一侧）
+        let pos = null;
+        const fo = !Array.isArray(value) && this.S.map.get(value);
+        if (fo && (fo.type === 'polygon' || fo.type === 'plane') && fo.v) pos = this.cam.rayPlane(x, y, fo.type === 'polygon' ? fo.v.plane : fo.v);
+        this.pickPos[this.picked.length - 1] = pos;
+      }
+      this.app.pickHL = this.picked.flat();
+      if (t.variadic) { this.updateStatus(); this.app.render(); return; }
+      if (this.picked.length >= t.inputs.length) this.runTool();
+      else { this.updateStatus(); this.app.render(); }
+    }
+    /** 以某个已有对象作为当前工具的下一个输入（快捷栏使用） */
+    toolClickPick(id) {
+      const t = this.tool;
+      if (!t || !t.inputs) return;
+      this.picked.push(id);
+      this.app.pickHL = this.picked.flat();
+      if (!t.variadic && this.picked.length >= t.inputs.length) this.runTool();
+      else { this.updateStatus(); this.app.render(); }
+    }
+    runTool() {
+      const t = this.tool;
+      const args = this.picked.slice();
+      const extra = { pos: this.pickPos.slice() };
+      const o = this.opts[this.toolId] || {};
+      this.reset();
+      const res = this.app.change(t.label, () => t.run(this.app, args, o, extra));
+      if (res && res !== true) {
+        const id = Array.isArray(res) ? res[0] : res;
+        if (this.S.map.has(id) && this.toolId !== 'point') this.app.select(id);
+      }
+      this.updateStatus();
+    }
+    finishVariadic() {
+      const t = this.tool;
+      const ids = this.picked.slice();
+      this.reset();
+      if (t.id === 'polygon') {
+        if (ids.length < 3) return UI.toast('多边形至少需要 3 个顶点', 'err');
+        const id = this.app.change('多边形', () => this.app.C.exec({ op: 'polygon', points: ids }).main);
+        if (id) this.app.select(id);
+      } else if (t.id === 'polyline') {
+        if (ids.length < 2) return;
+        this.app.change('折线', () => { for (let i = 0; i + 1 < ids.length; i++) this.app.C.ensureSegment(ids[i], ids[i + 1]); });
+      } else if (t.id === 'hull') {
+        if (ids.length < 4) return UI.toast('至少选择 4 个不共面的点', 'err');
+        const id = this.app.change('多面体', () => this.app.C.exec({ op: 'hull', points: ids }).main);
+        if (id) this.app.select(id);
+      }
+    }
+
+    inputHint(input) {
+      if (input.label) return input.label;
+      return { point: '选择点', line: '选择直线', plane: '选择平面', polygon: '选择多边形', solid: '选择立体', sphere: '选择球', circle: '选择圆' }[input.type] || '';
+    }
+    typeHint(input) {
+      switch (input.type) {
+        case 'point': return input.create ? '（单击空白处、线上、面上可直接新建点；按住 Alt 不吸附）' : '';
+        case 'line': return this.partial.length ? '（已选 ' + this.partial.length + ' 个点，再选 1 个点）' : '（单击线段，或依次单击两个点）';
+        case 'plane': return this.partial.length ? '（已选 ' + this.partial.length + ' 个点，共需 3 个点）' : '（单击一个面，或依次单击三个点）';
+        case 'solid': return '（单击立体的任意面、棱或顶点）';
+        default: return '';
+      }
+    }
+    updateStatus(extra) {
+      if (this.app.ink && this.app.ink.on) { this.app.emit('status', '<b>画笔</b>：单指或笔书写，双指缩放、平移；鼠标右键拖动可旋转图形，也可用右下角的"视角"。Esc 退出'); return; }
+      const t = this.tool;
+      let s;
+      if (!t || this.toolId === 'select') {
+        const n = this.app.sel.length;
+        s = n ? '已选择 ' + n + ' 个对象。' + (this.multi ? '多选已打开：单击对象加入或去掉；' : '点"多选"或 Shift+单击 可多选；') + '长按（右键）列出这里的全部对象；Delete 删除；Esc 取消选择' : (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? '点按选择对象，拖动蓝色动点；单指拖动空白处旋转，双指捏合缩放、双指拖动平移；右下角"视角"可精确转动' : '单击选择对象，拖动蓝色动点；拖动空白处旋转，右键拖动也可旋转，Shift+拖动平移，滚轮缩放');
+      } else if (t.variadic) {
+        const n = this.picked.length;
+        s = '<b>' + t.label + '</b>：已选 ' + n + ' 个点。' + (t.variadic === 'closed' ? '单击第一个点闭合，或按 Enter 完成' : '按 Enter 或双击完成');
+        s += '<span style="color:#888">' + this.typeHint(t.inputs[0]) + '</span>';
+      } else {
+        const input = this.currentInput();
+        const k = this.picked.length + 1, n = t.inputs.length;
+        s = '<b>' + t.label + '</b>' + (n > 1 ? '（第 ' + k + ' / ' + n + ' 步）' : '') + '：' + (input ? this.inputHint(input) : '') + '<span style="color:#888">' + (input ? this.typeHint(input) : '') + '</span>';
+      }
+      if (extra) s += '　<span style="color:#1f6fd1">' + UI.esc(extra) + '</span>';
+      this.app.emit('status', s);
+    }
+    flash(msg) { this.app.emit('status', '<span class="err">' + UI.esc(msg) + '</span>'); clearTimeout(this._ft); this._ft = setTimeout(() => this.updateStatus(), 1800); }
+
+    // ------------------------------------------------------------ 悬停
+    hoverAt(x, y, ev) {
+      const app = this.app;
+      const t = this.tool;
+      app.preview = [];
+      let hoverId = null, extra = '';
+      if (!t || this.toolId === 'select') {
+        const hh = this.hitAll(x, y);
+        hoverId = hh.point || hh.line || hh.face || hh.sphere || null;
+        if (hoverId) {
+          const o = this.S.map.get(hoverId);
+          extra = this.describe(o);
+        }
+      } else {
+        const input = this.currentInput();
+        if (input) {
+          const hits = this.hitAll(x, y);
+          const r = this.accept(input, hits, x, y, ev);
+          if (r && r.value && !Array.isArray(r.value)) hoverId = r.value;
+          if (r && r.partial) hoverId = r.partial;
+          if (r && r.create) {
+            const sn = this.snap(x, y, ev);
+            if (sn) {
+              if (sn.kind === 'point') hoverId = sn.id;
+              else app.preview.push({ type: 'point', p: sn.pos });
+              extra = sn.text;
+              const last = this.lastPointPos();
+              if (last && (t.id === 'segment' || t.id === 'lineInf' || t.id === 'ray' || t.variadic)) app.preview.push({ type: 'seg', a: last, b: sn.pos });
+              if (t.id === 'sphereCR' && sn.pos) extra += '　半径 ' + (this.opts[t.id] || {}).r;
+            }
+          }
+          if (t.variadic === 'closed' && this.picked.length >= 2) {
+            const pts = this.picked.map((id) => this.S.map.get(id).v);
+            const sn = r && r.create ? this.snap(x, y, ev) : null;
+            if (sn) pts.push(sn.pos); else if (hits.point) pts.push(this.S.map.get(hits.point).v);
+            if (pts.length >= 3) app.preview.push({ type: 'poly', pts });
+          }
+        }
+      }
+      if (app.hover !== hoverId || app.preview.length || this._hadPreview) app.render();
+      this._hadPreview = app.preview.length > 0;
+      app.hover = hoverId;
+      this.updateStatus(extra);
+    }
+    lastPointPos() {
+      const t = this.tool;
+      let id = null;
+      if (t.variadic) id = this.picked[this.picked.length - 1];
+      else if (this.partial.length) id = this.partial[this.partial.length - 1];
+      else if (this.picked.length && t.inputs[this.picked.length - 1].type === 'point') id = this.picked[this.picked.length - 1];
+      const o = id && this.S.map.get(id);
+      return o && o.v;
+    }
+    describe(o) {
+      if (!o) return '';
+      const S = this.S;
+      const nm = S.displayName(o);
+      const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '面', plane: '平面', circle: '圆', sphere: '球', solid: '立体', trace: '轨迹', mark: '标注' }[o.type] || '';
+      let s = typeName + ' ' + nm;
+      if (o.type === 'segment' && o.v) s += '，长 ' + SG.Exact.fmtNum(V.dist(o.v.a, o.v.b), 3);
+      if (o.type === 'point' && o.v) s += ' (' + o.v.map((v) => SG.Exact.fmtNum(v, 2)).join(', ') + ')';
+      if (o.parent && S.map.get(o.parent)) s += '（属于 ' + S.displayName(S.map.get(o.parent)) + '，双击选中整个立体）';
+      return s;
+    }
+
+    // ------------------------------------------------------------ 拖动点
+    canDrag(o) {
+      if (!o || o.type !== 'point' || o.locked) return false;
+      if (o.def.kind === 'solidVertex') {
+        const so = this.S.map.get(o.def.solid);
+        return so && so.def.kind === 'tpl' && !so.locked;
+      }
+      const k = SG.Kinds[o.def.kind];
+      return !!(k && k.draggable);
+    }
+    startDrag(o, x, y) {
+      this.drag = { kind: 'point', id: o.id, snap: this.app.snapshot(), moved: false, x0: x, y0: y };
+      if (o.def.kind === 'solidVertex') {
+        const so = this.S.map.get(o.def.solid);
+        this.drag.solid = so.id;
+        this.drag.o0 = so.def.frame.o.slice();
+        this.drag.p0 = o.v.slice();
+      } else if (o.def.kind === 'free' || o.def.kind === 'offset') {
+        this.drag.p0 = o.v.slice();
+      }
+    }
+    dragTo(x, y, ev) {
+      const d = this.drag;
+      const S = this.S, cam = this.cam;
+      const o = S.map.get(d.id);
+      if (!o) return;
+      const def = o.def;
+      const wp = this.app.workPlane();
+      const vertical = ev.shiftKey;
+      const planeThrough = (p, n) => ({ o: p, n, d: V.dot(n, p) });
+      const moveFree = (p0) => {
+        let q;
+        if (vertical) {
+          const n = wp.n;
+          const sd = cam.worldDirToScreen(n);
+          const l = Math.hypot(sd[0], sd[1]);
+          if (l < 1e-6) return null;
+          const s = ((x - d.x0) * sd[0] + (y - d.y0) * sd[1]) / (l * l);
+          q = V.addScaled(p0, n, s);
+          if (this.app.view.snapGrid && !ev.altKey) {
+            const st = this.app.view.snapStep || 0.5;
+            const ds = Math.round(s / st) * st;
+            q = V.addScaled(p0, n, ds);
+          }
+        } else {
+          q = cam.rayPlane(x, y, planeThrough(p0, wp.n));
+          if (!q) return null;
+          if (this.app.view.snapGrid && !ev.altKey) {
+            const g = this.gridSnap(q, Object.assign({}, wp, { center: V.add(wp.center || wp.o, V.scale(wp.n, V.dot(V.sub(p0, wp.center || wp.o), wp.n))) }));
+            q = g;
+          }
+        }
+        return q;
+      };
+      switch (def.kind) {
+        case 'free': {
+          const q = moveFree(d.p0);
+          if (q) { def.x = q[0]; def.y = q[1]; def.z = q[2]; }
+          break;
+        }
+        case 'offset': {
+          const q = moveFree(d.p0);
+          if (q) { const b = S.map.get(def.base).v; def.vec = V.sub(q, b); }
+          break;
+        }
+        case 'solidVertex': {
+          const q = moveFree(d.p0);
+          if (q) { const so = S.map.get(d.solid); so.def.frame.o = V.add(d.o0, V.sub(q, d.p0)); }
+          break;
+        }
+        case 'onLine': {
+          const A = S.map.get(def.a).v, B = S.map.get(def.b).v;
+          const a2 = cam.project(A), b2 = cam.project(B);
+          const r = distToSeg2([x, y], a2, b2);
+          let t = def.mode === 'seg' ? r.tc : r.t;
+          const len2 = Math.hypot(b2[0] - a2[0], b2[1] - a2[1]);
+          if (!ev.altKey) for (const [f] of FRACS.concat([[0], [1]])) if (Math.abs(t - f) * len2 < 6) t = f;
+          def.t = t;
+          break;
+        }
+        case 'onPlane': {
+          const pl = S.ctx.plane(def.plane);
+          const q = cam.rayPlane(x, y, pl);
+          if (q) { const w = V.sub(q, pl.o); def.u = V.dot(w, pl.u); def.v = V.dot(w, pl.v); }
+          break;
+        }
+        case 'onCircle': {
+          const C = S.map.get(def.circle).v;
+          const q = cam.rayPlane(x, y, G.planePN(C.c, C.n));
+          if (q) { const w = V.sub(q, C.c); def.ang = (Math.atan2(V.dot(w, C.v), V.dot(w, C.u)) * 180) / Math.PI; }
+          break;
+        }
+        case 'onSphere': {
+          const Sv = S.map.get(def.sphere).v;
+          const w = this.sphereDir(x, y, Sv.c, Sv.r);
+          def.th = (Math.atan2(w[1], w[0]) * 180) / Math.PI;
+          def.ph = (Math.asin(Math.max(-1, Math.min(1, w[2]))) * 180) / Math.PI;
+          break;
+        }
+        case 'fixedLen': {
+          const A = S.map.get(def.anchor).v;
+          if (def.mode === 'plane') {
+            const b = SG.fixedLenBasis(def, S.ctx);
+            const q = cam.rayPlane(x, y, planeThrough(A, b.n));
+            if (q) { const w = V.sub(q, A); def.th = (Math.atan2(V.dot(w, b.v), V.dot(w, b.u)) * 180) / Math.PI; }
+          } else {
+            const w = this.sphereDir(x, y, A, def.len);
+            def.th = (Math.atan2(w[1], w[0]) * 180) / Math.PI;
+            def.ph = (Math.asin(Math.max(-1, Math.min(1, w[2]))) * 180) / Math.PI;
+          }
+          break;
+        }
+        case 'alongNormal': {
+          const base = S.map.get(def.base).v;
+          const n = def.plane ? S.ctx.plane(def.plane).n : [0, 0, 1];
+          const q = cam.rayPlane(x, y, planeThrough(base, V.norm(V.cross(n, V.cross(cam.F, n)))));
+          if (q) { let s = V.dot(V.sub(q, base), n); if (this.app.view.snapGrid && !ev.altKey) s = Math.round(s / 0.5) * 0.5; def.dist = s; }
+          break;
+        }
+        default: return;
+      }
+      d.moved = true;
+      this.app.live();
+      this.updateStatus(this.describe(o));
+    }
+    /** 鼠标处在球面上的方向（前半球；在球外则取轮廓上最近处） */
+    sphereDir(x, y, c, R) {
+      const r = this.cam.ray(x, y);
+      const oc = V.sub(r.o, c);
+      const b = V.dot(oc, r.d), cc = V.len2(oc) - R * R;
+      const disc = b * b - cc;
+      if (disc >= 0) return V.norm(V.sub(V.addScaled(r.o, r.d, -b + Math.sqrt(disc)), c));
+      const q = V.addScaled(r.o, r.d, -b);
+      return V.norm(V.sub(q, c));
+    }
+    endDrag() {
+      const d = this.drag;
+      this.drag = null;
+      if (d && d.moved && d.snap) { this.app.pushUndo(d.snap); this.app.afterChange(); }
+    }
+
+    // ------------------------------------------------------------ 事件绑定
+    bind() {
+      const cv = this.app.canvas;
+      const pos = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+      this.bar = h('div', { id: 'pickbar', class: 'hidden' });
+      this.bar.addEventListener('pointerdown', (e) => e.stopPropagation());
+      if (cv.parentElement) cv.parentElement.appendChild(this.bar);
+      this.app.on('select', () => this.syncBar());
+      this.app.on('change', () => this.syncBar());
+      this.app.on('camera', () => { if (this.layer) this.clearLayer(); });
+      const cancelLong = () => { clearTimeout(this._lpT); this._lpT = null; };
+
+      cv.addEventListener('contextmenu', (e) => e.preventDefault());
+      // 触屏：记录所有手指，两指时进入"捏合缩放 / 双指平移"
+      this.touches = new Map();
+      const pinchState = () => {
+        const [a, b] = Array.from(this.touches.values());
+        return { dist: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
+      };
+      const endTouch = (e) => {
+        if (e.pointerType !== 'touch') return false;
+        this.touches.delete(e.pointerId);
+        if (this.drag && this.drag.kind === 'pinch') {
+          if (this.touches.size < 2) { this.drag = null; this.down = null; this.app.autosave(); }
+          return true;
+        }
+        return false;
+      };
+      cv.addEventListener('pointerdown', (e) => {
+        cv.setPointerCapture(e.pointerId);
+        const [x, y] = pos(e);
+        if (e.pointerType === 'touch') {
+          this.touches.set(e.pointerId, [x, y]);
+          if (this.touches.size >= 2) {
+            // 第二根手指按下：放弃单指操作（已拖动的点照常保存），开始双指手势
+            const d = this.drag;
+            cancelLong();
+            if (d && d.kind === 'point' && !d.pending) this.endDrag();
+            this.drag = Object.assign({ kind: 'pinch' }, pinchState());
+            this.down = null;
+            return;
+          }
+        }
+        this.down = { x, y, button: e.button, shift: e.shiftKey, t: Date.now(), moved: false };
+        cancelLong();
+        if (e.button === 0 && !e.shiftKey) {
+          // 长按：弹出这里的全部对象
+          const down = this.down, cx = e.clientX, cy = e.clientY;
+          this._lpT = setTimeout(() => {
+            this._lpT = null;
+            if (this.down !== down || down.moved || (this.drag && this.drag.kind === 'label')) return;
+            down.long = true;
+            this.drag = null;
+            this.openMenu(x, y, { clientX: cx, clientY: cy, shiftKey: false, altKey: false });
+          }, 550);
+        }
+        if (e.button === 1 || (e.button === 0 && e.shiftKey && this.toolId !== 'select') || (e.button === 2 && e.shiftKey)) { this.drag = { kind: 'pan', x, y }; return; }
+        if (e.button === 2) {
+          if (this.tool && this.tool.variadic && this.picked.length) { this.finishVariadic(); this.down = null; return; }
+          this.drag = { kind: 'rotate', x, y }; return;
+        }
+        if (this.toolId === 'select') {
+          const hh = this.hitAll(x, y);
+          // 点在文字框内时优先选文字（除非正好点在某个点上）
+          if (hh.label && (!hh.point || hh.pointDist > 5)) {
+            const o = this.S.map.get(hh.label);
+            const lb = o && (this.app.dl.labels || []).find((it) => it.id === o.id && it.k === 'text');
+            if (o) { this.drag = { kind: 'label', id: o.id, x, y, lx: lb ? lb.x : null, ly: lb ? lb.y : null, touch: e.pointerType === 'touch', snap: this.app.snapshot() }; return; }
+          }
+          const o = hh.point && this.S.map.get(hh.point);
+          if (o && this.canDrag(o)) { this.startDrag(o, x, y); this.drag.pending = true; return; }
+        }
+        this.drag = { kind: 'rotate', x, y, pending: true };
+      });
+      cv.addEventListener('pointermove', (e) => {
+        const [x, y] = pos(e);
+        this.mouse = [x, y];
+        if (e.pointerType === 'touch' && this.touches.has(e.pointerId)) this.touches.set(e.pointerId, [x, y]);
+        const d = this.drag;
+        if (d && d.kind === 'pinch') {
+          if (this.touches.size < 2) return;
+          const st = pinchState();
+          this.cam.panX += st.mid[0] - d.mid[0];
+          this.cam.panY += st.mid[1] - d.mid[1];
+          this.zoomAt(st.mid[0], st.mid[1], st.dist / d.dist);
+          d.dist = st.dist; d.mid = st.mid;
+          return;
+        }
+        if (this.down && Math.hypot(x - this.down.x, y - this.down.y) > (e.pointerType === 'touch' ? 8 : 3)) { this.down.moved = true; cancelLong(); }
+        if (!d) { this.hoverAt(x, y, e); return; }
+        if (d.pending && !(this.down && this.down.moved)) return;
+        d.pending = false;
+        if (d.kind === 'rotate') {
+          let dx = x - d.x, dy = y - d.y;
+          const cam = this.cam;
+          // 方向锁定：先判断这一下主要是横向还是竖向滑动，之后只按该方向旋转
+          if (this.app.rotLockOn()) {
+            if (!d.axis) {
+              if (d.sx == null) { d.sx = this.down ? this.down.x : x; d.sy = this.down ? this.down.y : y; }
+              const tx = x - d.sx, ty = y - d.sy;
+              if (Math.hypot(tx, ty) < 8) return;
+              d.axis = Math.abs(tx) >= Math.abs(ty) ? 'h' : 'v';
+            }
+            if (d.axis === 'h') dy = 0; else dx = 0;
+          }
+          if (cam.mode === 'oblique') cam.yaw += dx * 0.4;
+          else { cam.az -= dx * 0.4; cam.el = this.app.fixEl(cam.el + dy * 0.4); }
+          cam.update();
+          d.x = x; d.y = y;
+          this.app.render();
+          this.app.emit('camera');
+        } else if (d.kind === 'pan') {
+          this.cam.panX += x - d.x; this.cam.panY += y - d.y;
+          d.x = x; d.y = y;
+          this.app.render();
+        } else if (d.kind === 'point') {
+          this.dragTo(x, y, e);
+        } else if (d.kind === 'label') {
+          // 移动超过一定距离才算拖动文字，否则松开时当作单击（弹出菜单）
+          if (!d.moved && Math.hypot(x - d.x, y - d.y) < (d.touch ? 10 : 5)) return;
+          const o = this.S.map.get(d.id);
+          const anchor = o.type === 'measure' ? o.v.at : o.type === 'mark' ? o.v && o.v.p : o.v;
+          if (anchor && Array.isArray(anchor) && d.lx != null) {
+            // 文字随手指 / 鼠标平移，不会跳到光标处
+            const p = this.cam.project(anchor);
+            o.style.labelOffset = [d.lx + x - d.x - p[0], d.ly + y - d.y - p[1]];
+            d.moved = true;
+            this.app.render();
+          }
+        }
+      });
+      cv.addEventListener('pointercancel', (e) => { cancelLong(); endTouch(e); if (!this.touches.size) { this.drag = null; this.down = null; } });
+      cv.addEventListener('pointerup', (e) => {
+        cancelLong();
+        if (endTouch(e)) return;
+        const [x, y] = pos(e);
+        const d = this.drag;
+        const down = this.down;
+        this.drag = null;
+        this.down = null;
+        if (d && d.kind === 'point' && !d.pending) { this.drag = d; this.endDrag(); return; }
+        if (d && d.kind === 'label') {
+          if (d.moved) { this.app.pushUndo(d.snap); this.app.afterChange(); }
+          else { this.app.select(d.id); if (SG.TextUI) SG.TextUI.labelMenu(this.app, d.id, e.clientX, e.clientY); }
+          return;
+        }
+        if (down && down.long) return; // 长按已弹出列表
+        if (d && d.kind === 'rotate' && down && !down.moved && down.button === 2) { this.openMenu(x, y, e); return; } // 右键单击
+        if (d && (d.kind === 'rotate' || d.kind === 'pan') && !d.pending) { this.app.autosave(); return; }
+        if (!down || down.moved || down.button !== 0) return;
+        if (this.toolId === 'select') this.clickSelect(x, y, e);
+        else this.toolClick(x, y, e);
+      });
+      cv.addEventListener('dblclick', (e) => {
+        const [x, y] = pos(e);
+        if (this.tool && this.tool.variadic) { this.finishVariadic(); return; }
+        if (this.toolId === 'select') {
+          const hh = this.hitAll(x, y);
+          const id = hh.line || hh.face || hh.point;
+          const o = id && this.S.map.get(id);
+          const pid = o && (o.parent || (o.def.kind === 'solidVertex' ? o.def.solid : null));
+          if (pid && this.S.map.get(pid)) this.app.select(pid);
+        }
+      });
+      cv.addEventListener('pointerleave', () => { this.app.hover = null; this.app.preview = []; this.app.render(); });
+      cv.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const [x, y] = pos(e);
+        this.zoomAt(x, y, Math.exp(-e.deltaY * 0.0015));
+      }, { passive: false });
+
+      window.addEventListener('keydown', (e) => this.onKey(e));
+    }
+    zoomAt(x, y, f) {
+      const cam = this.cam;
+      const ns = Math.max(3, Math.min(2000, cam.scale * f));
+      f = ns / cam.scale;
+      const cx = cam.cx, cy = cam.cy;
+      cam.scale = ns;
+      cam.panX += (x - cx) * (1 - f);
+      cam.panY += (y - cy) * (1 - f);
+      this.app.render();
+    }
+    clickSelect(x, y, e) {
+      const list = this.candidates(x, y).map((c) => c.id);
+      const add = this.multi || e.shiftKey || e.ctrlKey || e.metaKey;
+      if (!list.length) {
+        if (!add) { this.app.select([]); this.clearLayer(); }
+        this.updateStatus();
+        return;
+      }
+      this.app.select(list[0], add);
+      if (list.length > 1 && this.app.sel.includes(list[0])) this.setLayer({ mode: 'select', x, y, list, idx: 0 });
+      else this.setLayer({ mode: 'select', x, y, list: [list[0]], idx: 0 });
+      this.updateStatus();
+    }
+
+    // ------------------------------------------------------------ 下一层、多选（画布上的小按钮条）
+    setLayer(L) { this.layer = L; this.syncBar(); }
+    clearLayer() { this.layer = null; this.syncBar(); }
+    /** 切换到下一层：选择时换成下一层的对象；新建点时把刚建的点移到下一层的面上 */
+    nextLayer() {
+      const L = this.layer, app = this.app;
+      if (!L) return;
+      if (L.onNext) {
+        L.idx = (L.idx + 1) % L.list.length;
+        L.onNext(L.list[L.idx]);
+      } else if (L.mode === 'select') {
+        const prev = L.list[L.idx];
+        L.idx = (L.idx + 1) % L.list.length;
+        const id = L.list[L.idx];
+        const sel = app.sel.slice();
+        const i = sel.indexOf(prev);
+        if (i >= 0) sel.splice(i, 1);
+        if (!sel.includes(id)) sel.push(id);
+        app.select(sel);
+      } else {
+        const o = this.S.map.get(L.pointId);
+        if (!o) { this.clearLayer(); return; }
+        L.idx = (L.idx + 1) % L.snaps.length;
+        const r = this.snapDef(L.snaps[L.idx]);
+        app.change('换到下一层', () => { o.def = r.def; o.locked = !!r.opts.locked; });
+      }
+      this.syncBar();
+    }
+    layerText() {
+      const L = this.layer;
+      if (!L) return '';
+      if (L.mode !== 'create') return this.shortName(L.list[L.idx]);
+      const sn = L.snaps[L.idx];
+      return sn.kind === 'onFace' ? '在' + this.shortName(sn.ref) + '上' : sn.text;
+    }
+    syncBar() {
+      const bar = this.bar;
+      if (!bar) return;
+      const app = this.app, L = this.layer;
+      if (L && L.mode === 'create' && !this.S.map.has(L.pointId)) this.layer = null;
+      if (L && L.mode === 'select' && !L.list.some((id) => app.sel.includes(id))) this.layer = null;
+      const sel = this.toolId === 'select' && app.sel.length > 0;
+      if (!sel && this.toolId === 'select') this.multi = false;
+      const showLayer = this.layer && (this.layer.mode === 'create' ? this.layer.snaps.length : this.layer.list.length) > 1;
+      bar.innerHTML = '';
+      if (!showLayer && !sel) { bar.classList.add('hidden'); return; }
+      const n = showLayer ? (this.layer.mode === 'create' ? this.layer.snaps.length : this.layer.list.length) : 0;
+      if (showLayer) {
+        bar.appendChild(h('button', { class: 'nl', onclick: () => this.nextLayer() }, '⇣ 下一层'));
+        bar.appendChild(h('span', { class: 'lt' }, (this.layer.idx + 1) + '/' + n + '　' + this.layerText()));
+      }
+      if (sel) bar.appendChild(h('button', { class: 'mt' + (this.multi ? ' on' : ''), title: '打开后，单击对象加入选择，再次单击已选对象把它去掉', onclick: () => { this.multi = !this.multi; this.syncBar(); this.updateStatus(); } }, this.multi ? '多选 ✓' : '多选'));
+      bar.classList.remove('hidden'); // 固定在画布上方居中，不挡住接下来要点的位置
+    }
+
+    // ------------------------------------------------------------ 长按 / 右键：候选列表
+    menuOptions(x, y, ev) {
+      const list = this.candidates(x, y);
+      const opts = [];
+      if (this.toolId === 'select') {
+        list.forEach((c, i) => opts.push({ id: c.id, label: this.shortName(c.id), run: () => {
+          this.app.select(c.id, this.multi || ev.shiftKey);
+          this.setLayer({ mode: 'select', x, y, list: list.map((d) => d.id), idx: i });
+        } }));
+        return opts;
+      }
+      const input = this.currentInput();
+      if (!input || (this.tool && this.tool.click)) return opts;
+      const empty = { point: null, line: null, face: null, sphere: null, label: null };
+      for (const c of list) {
+        const hits = Object.assign({}, empty, { [c.kind]: c.id });
+        const r = this.accept(input, hits, x, y, ev);
+        if (r && !r.create) opts.push({ id: c.id, label: this.shortName(c.id), run: () => this.toolClick(x, y, ev, { hits }) });
+      }
+      const rc = this.accept(input, empty, x, y, ev);
+      if (rc && rc.create) {
+        for (const sn of this.snapsAt(x, y)) {
+          const ref = sn.ref || sn.circle || sn.sphere || null;
+          const lineId = sn.kind === 'onLine' ? list.find((c) => c.kind === 'line' && (this.S.map.get(c.id) || {}).def.a === sn.a && this.S.map.get(c.id).def.b === sn.b) : null;
+          opts.push({ id: ref || (lineId && lineId.id), label: '新建点：' + (sn.kind === 'onFace' ? '在' + this.shortName(sn.ref) + '上' : sn.text), run: () => this.toolClick(x, y, ev, { hits: empty, sn }) });
+        }
+      }
+      return opts;
+    }
+    openMenu(x, y, ev) {
+      this.closeMenu();
+      const opts = this.menuOptions(x, y, ev);
+      if (!opts.length) { this.flash('这里没有可选的对象'); return; }
+      const app = this.app;
+      const setHover = (id) => { app.hover = id || null; app.render(); };
+      const m = h('div', { class: 'pickmenu' }, h('div', { class: 'pm-t' }, '这里的对象（从外到内）'),
+        opts.map((o) => {
+          const b = h('button', { onclick: () => { this.closeMenu(); o.run(); } }, o.label);
+          b.addEventListener('pointerenter', () => setHover(o.id));
+          b.addEventListener('pointerleave', () => setHover(null));
+          return b;
+        }));
+      // 手指在列表上滑动时也高亮对应对象
+      m.addEventListener('pointermove', (e) => { const b = document.elementFromPoint(e.clientX, e.clientY); const i = b && b.closest ? [...m.querySelectorAll('button')].indexOf(b.closest('button')) : -1; if (i >= 0) setHover(opts[i].id); });
+      document.body.appendChild(m);
+      const W = window.innerWidth, H = window.innerHeight;
+      let left = ev.clientX + 8, top = ev.clientY + 8;
+      if (left + m.offsetWidth > W - 8) left = Math.max(8, W - 8 - m.offsetWidth);
+      if (top + m.offsetHeight > H - 8) top = Math.max(8, ev.clientY - 8 - m.offsetHeight);
+      m.style.left = left + 'px'; m.style.top = top + 'px';
+      this.menu = m;
+      if (opts[0].id) setHover(opts[0].id);
+      const off = (e) => { if (this.menu === m && !m.contains(e.target)) this.closeMenu(); };
+      this._menuOff = off;
+      setTimeout(() => { if (this.menu === m) document.addEventListener('pointerdown', off, true); }, 0);
+    }
+    closeMenu() {
+      if (!this.menu) return;
+      this.menu.remove();
+      this.menu = null;
+      document.removeEventListener('pointerdown', this._menuOff, true);
+      this.app.hover = null;
+      this.app.render();
+    }
+
+    onKey(e) {
+      const tag = (e.target && e.target.tagName) || '';
+      if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+      if (!document.getElementById('modal').classList.contains('hidden')) return;
+      const app = this.app;
+      const k = e.key;
+      if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'Z')) { e.preventDefault(); if (e.shiftKey) app.redo(); else app.undo(); return; }
+      if ((e.ctrlKey || e.metaKey) && (k === 'y' || k === 'Y')) { e.preventDefault(); app.redo(); return; }
+      if ((e.ctrlKey || e.metaKey) && (k === 's' || k === 'S')) { e.preventDefault(); app.saveFile(); return; }
+      if ((e.ctrlKey || e.metaKey) && (k === 'a' || k === 'A')) { e.preventDefault(); app.select(app.S.objects.filter((o) => o.type === 'point').map((o) => o.id)); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (k === 'Escape') {
+        if (this.menu) { this.closeMenu(); return; }
+        this.multi = false;
+        this.clearLayer();
+        if (this.picked.length || this.partial.length) this.reset();
+        else if (this.toolId !== 'select') this.setTool('select');
+        else app.select([]);
+        return;
+      }
+      if (k === 'Enter') { if (this.tool && this.tool.variadic) this.finishVariadic(); return; }
+      if (k === 'Delete' || k === 'Backspace') {
+        if (app.sel.length) { e.preventDefault(); const ids = app.sel.slice(); if (ids.length > 1 && SG.Panels) SG.Panels.confirmRemove(app, ids); else app.change('删除', () => app.S.remove(ids)); }
+        return;
+      }
+      const map = { v: 'select', p: 'point', s: 'segment', g: 'polygon', m: 'midpoint', t: 'text' };
+      if (map[k]) { this.setTool(map[k]); return; }
+      if (k === 'f' || k === 'F') { app.fit(); return; }
+      if (k === 'l' || k === 'L') { app.emit('toggleLabels'); return; }
+    }
+  }
+
+  SG.Interact = Interact;
+  void h;
+})(globalThis.SG = globalThis.SG || {});

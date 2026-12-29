@@ -1,0 +1,474 @@
+/*
+ * 应用状态：场景、相机、选择、撤销/重做、工作面、自动保存、导出。
+ */
+(function (SG) {
+  'use strict';
+  const { V, UI } = SG;
+
+  const DEFAULT_SETTINGS = {
+    ai: {
+      provider: 'deepseek',
+      baseUrl: 'https://api.deepseek.com',
+      apiKey: '',
+      modelThink: 'deepseek-flash',
+      modelFast: 'deepseek-flash',
+      think: false,
+      effort: 'high',
+      history: 6,
+      mode: 'draw', // draw 作图 / chat 对话
+      attachProblem: true,
+    },
+    view: {
+      fontSize: 17, lineScale: 1, hiddenMode: 'dashed', gridStep: 1, gridExtent: 5,
+      snapGrid: true, snapStep: 0.5, showDots: true, labelNew: false, exportHud: true,
+      axes: false, axisNumbers: false, ground: false, grid3d: false, coords: false, workGrid: true,
+    },
+  };
+  const PROVIDERS = {
+    // DeepSeek：同一个模型名，用 thinking 参数开关思考、reasoning_effort 控制思考强度
+    deepseek: { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', modelThink: 'deepseek-flash', modelFast: 'deepseek-flash', thinkingParam: true },
+    openai: { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', modelThink: 'gpt-5', modelFast: 'gpt-4.1' },
+    custom: { label: '其他（OpenAI 兼容接口）', baseUrl: '', modelThink: '', modelFast: '' },
+  };
+
+  function deepMerge(a, b) {
+    const out = JSON.parse(JSON.stringify(a));
+    for (const k of Object.keys(b || {})) {
+      if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && out[k] && typeof out[k] === 'object') out[k] = deepMerge(out[k], b[k]);
+      else out[k] = b[k];
+    }
+    return out;
+  }
+
+  class App {
+    constructor() {
+      this.S = new SG.Scene();
+      this.C = new SG.Commands(this.S);
+      this.cam = new SG.Camera();
+      this.settings = deepMerge(DEFAULT_SETTINGS, UI.LS.get('sg.settings', {}));
+      // 旧版保存的 DeepSeek 模型名（deepseek-chat / deepseek-reasoner）已停用，自动换成 deepseek-flash
+      const ai = this.settings.ai;
+      if (ai.provider === 'deepseek') {
+        let changed = false;
+        for (const k of ['modelThink', 'modelFast']) if (['deepseek-chat', 'deepseek-reasoner'].includes(ai[k])) { ai[k] = 'deepseek-flash'; changed = true; }
+        if (changed) UI.LS.set('sg.settings', this.settings);
+      }
+      if (SG.Vault) SG.Vault.checkExpire(this);
+      this.view = this.settings.view;
+      this.sel = [];
+      this.hover = null;
+      this.preview = [];
+      this.pickHL = [];
+      this.undoStack = [];
+      this.redoStack = [];
+      this.work = { kind: 'xy', h: 0 };
+      this.hud = { items: [] };   // 画布左上角浮动面板中的内容：{kind:'obj'|'ctl'|'pbtn'|'pprm', id}
+      this.controls = [];         // "控制"分区中的控件（不依赖题目）
+      this.ev = {};
+      this.dl = null;
+    }
+
+    on(name, fn) { (this.ev[name] = this.ev[name] || []).push(fn); }
+    emit(name, ...args) { for (const fn of this.ev[name] || []) { try { fn(...args); } catch (e) { console.error(e); } } }
+
+    attach(canvas) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext('2d');
+      new ResizeObserver(() => this.render()).observe(canvas);
+    }
+
+    saveSettings() { UI.LS.set('sg.settings', this.settings); }
+
+    // ------------------------------------------------------------ 修改与撤销
+    snapshot() { const j = this.S.toJSON(); if (this.ink) j.inkV = this.ink.version(); return JSON.stringify(j); }
+    restore(snap) { const j = JSON.parse(snap); this.S.load(j); this.markSeen(); this.S.recompute(); if (this.ink && j.inkV != null) this.ink.restore(j.inkV); }
+    markSeen() { for (const o of this.S.objects) o._seen = true; }
+
+    /** 在一个可撤销的步骤中执行 fn；出错则回滚 */
+    change(label, fn) {
+      const snap = this.snapshot();
+      let res;
+      try {
+        res = fn();
+        this.S.recompute();
+      } catch (e) {
+        console.warn(e);
+        this.restore(snap);
+        UI.toast(e.message || String(e), 'err');
+        this.afterChange();
+        return undefined;
+      }
+      this.pushUndo(snap);
+      this.applyNewDefaults();
+      this.afterChange();
+      return res === undefined ? true : res;
+    }
+    pushUndo(snap) {
+      this.undoStack.push(snap);
+      if (this.undoStack.length > 300) this.undoStack.shift();
+      this.redoStack = [];
+    }
+    undo() {
+      if (!this.undoStack.length) return UI.toast('没有可撤销的操作');
+      this.redoStack.push(this.snapshot());
+      this.restore(this.undoStack.pop());
+      this.afterChange();
+    }
+    redo() {
+      if (!this.redoStack.length) return UI.toast('没有可重做的操作');
+      this.undoStack.push(this.snapshot());
+      this.restore(this.redoStack.pop());
+      this.afterChange();
+    }
+    applyNewDefaults() {
+      if (!this.view.labelNew) return;
+      for (const o of this.S.objects) {
+        if (o.type === 'point' && !o._seen) { o.style.label = true; }
+        o._seen = true;
+      }
+    }
+    afterChange() {
+      this.sel = this.sel.filter((id) => this.S.map.has(id));
+      if (this.hover && !this.S.map.has(this.hover)) this.hover = null;
+      this.recordTraces();
+      this.render();
+      this.emit('change');
+      this.emit('select');
+      this.autosave();
+    }
+    /** 拖动等连续操作时的轻量更新（不进入撤销栈） */
+    live() {
+      this.S.recompute();
+      this.recordTraces();
+      this.render();
+      this.emit('live');
+    }
+
+    recordTraces() {
+      for (const o of this.S.objects) {
+        if (o.type !== 'trace' || !o.recording) continue;
+        const p = this.S.map.get(o.def.p);
+        if (!p || !p.v) continue;
+        o.data = o.data || [];
+        const last = o.data[o.data.length - 1];
+        if (!last || V.dist(last, p.v) > 1e-3) o.data.push(p.v.slice());
+        if (o.data.length > 20000) o.data.shift();
+        o.v = { pts: o.data };
+      }
+    }
+
+    autosave() {
+      clearTimeout(this._asT);
+      this._asT = setTimeout(() => UI.LS.set('sg.autosave', this.fileData()), 400);
+    }
+
+    // ------------------------------------------------------------ 选择
+    select(ids, add) {
+      ids = (Array.isArray(ids) ? ids : [ids]).filter((x) => x != null);
+      if (add) {
+        for (const id of ids) {
+          const i = this.sel.indexOf(id);
+          if (i >= 0) this.sel.splice(i, 1); else this.sel.push(id);
+        }
+      } else this.sel = ids.slice();
+      this.render();
+      this.emit('select');
+    }
+    selected() { return this.sel.map((id) => this.S.map.get(id)).filter(Boolean); }
+
+    // ------------------------------------------------------------ 工作面
+    workPlane() {
+      const w = this.work;
+      const mk = (o, n, u, v) => ({ o, n, u, v, d: V.dot(n, o), center: o });
+      if (w.kind === 'xy') return mk([0, 0, w.h || 0], [0, 0, 1], [1, 0, 0], [0, 1, 0]);
+      if (w.kind === 'xz') return mk([0, w.h || 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, 1]);
+      if (w.kind === 'yz') return mk([w.h || 0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]);
+      try {
+        const pl = this.S.ctx.plane(w.ref);
+        return Object.assign({}, pl, { center: V.centroid(pl.anchors || [pl.o]) });
+      } catch (e) {
+        this.work = { kind: 'xy', h: 0 };
+        return this.workPlane();
+      }
+    }
+    workPlaneLabel() {
+      const w = this.work;
+      if (w.kind === 'xy') return w.h ? '水平面 z = ' + SG.Exact.fmtNum(w.h) : '底面（xOy 平面，z = 0）';
+      if (w.kind === 'xz') return '竖直面 y = ' + SG.Exact.fmtNum(w.h || 0) + '（正面）';
+      if (w.kind === 'yz') return '竖直面 x = ' + SG.Exact.fmtNum(w.h || 0) + '（侧面）';
+      if (Array.isArray(w.ref)) return '平面 ' + w.ref.map((id) => (this.S.map.get(id) || {}).name || '?').join('');
+      const o = this.S.map.get(w.ref);
+      return o ? (o.type === 'polygon' ? '平面 ' : '') + this.S.displayName(o) : '底面';
+    }
+    setWork(w) {
+      this.work = w;
+      this.render();
+      this.emit('work');
+      this.autosave();
+    }
+
+    // ------------------------------------------------------------ 绘制
+    render() {
+      if (this._raf) return;
+      this._raf = requestAnimationFrame(() => { this._raf = null; this.draw(); });
+    }
+    viewOptions(exportMode) {
+      const v = Object.assign({}, this.view, { exportMode });
+      const isDefault = this.work.kind === 'xy' && !this.work.h;
+      if (!exportMode && this.view.workGrid && !isDefault) v.workPlane = this.workPlane();
+      return v;
+    }
+    highlightMap() {
+      const hl = new Map();
+      for (const id of this.pickHL) hl.set(id, 'pick');
+      for (const id of this.sel) hl.set(id, 'sel');
+      if (this.hover && !hl.has(this.hover)) hl.set(this.hover, 'hover');
+      return hl;
+    }
+    draw() {
+      const cv = this.canvas;
+      if (!cv) return;
+      const dpr = window.devicePixelRatio || 1;
+      const w = cv.clientWidth, h = cv.clientHeight;
+      if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+      this.cam.setSize(w, h);
+      const ctx = this.ctx;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, w, h);
+      const dl = SG.Renderer.build(this.S, this.cam, this.viewOptions(false), { hl: this.highlightMap(), preview: this.preview });
+      SG.Backend.draw(ctx, dl);
+      this.dl = dl;
+      this.emit('draw');
+    }
+
+    /** 根据场景内容调整视野 */
+    fit() {
+      this.S.recompute();
+      let min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+      const add = (p, r) => { r = r || 0; for (let i = 0; i < 3; i++) { min[i] = Math.min(min[i], p[i] - r); max[i] = Math.max(max[i], p[i] + r); } };
+      for (const o of this.S.objects) {
+        if (!o.v || o.hidden) continue;
+        if (o.type === 'point') add(o.v);
+        if (o.type === 'sphere') add(o.v.c, o.v.r);
+        if (o.type === 'solid' && o.v.curved) { const c = o.v.curved; add(c.c0, c.r1); add(c.c1, Math.max(c.r2, 0.01)); }
+        if (o.type === 'plane') for (const p of SG.Renderer.planeCorners(o.v, o.style.size)) add(p);
+      }
+      if (!isFinite(min[0])) { min = [-2, -2, 0]; max = [2, 2, 2]; }
+      // 右下角的视角控制器展开时，让出它所占的宽度，避免图形被挡住
+      const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
+      const vc = document.getElementById('viewctl');
+      const res = vc && !vc.classList.contains('closed') && vc.offsetWidth && W > 500 ? vc.offsetWidth + 16 : 0;
+      this.cam.setSize(W - res, H);
+      this.cam.fit(min, max);
+      this.cam.setSize(W, H);
+      this.cam.panX = -res / 2;
+      this.render();
+    }
+
+    /** 拖动旋转时是否锁定方向（未设置时：触屏设备默认开启） */
+    rotLockOn() {
+      if (this.view.rotLock != null) return !!this.view.rotLock;
+      return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    }
+    /**
+     * 规范俯仰角：默认可以翻过头顶连续转（取值折回 (-180°, 180°]，越过 ±90° 后图形上下颠倒）；
+     * 打开"保持 z 轴朝上"时限制在 ±89.9°。
+     */
+    fixEl(el) {
+      if (this.view.upright) return Math.max(-89.9, Math.min(89.9, el));
+      el = ((el % 360) + 360) % 360;
+      return el > 180 ? el - 360 : el;
+    }
+    /** 按角度旋转视角：dAz 绕竖直轴（正值 = 图形向左转），dEl 俯仰（正值 = 看到更多顶面） */
+    rotateView(dAz, dEl) {
+      const cam = this.cam;
+      if (cam.mode === 'oblique') cam.yaw -= dAz;
+      else {
+        cam.az += dAz;
+        cam.el = this.fixEl(cam.el + (dEl || 0));
+      }
+      cam.az = ((cam.az % 360) + 540) % 360 - 180;
+      cam.update();
+      this.render();
+      this.emit('camera');
+      this.autosave();
+    }
+    /** 直接设置视角（不改变缩放与位置） */
+    setAngles(az, el) {
+      const cam = this.cam;
+      if (cam.mode === 'oblique') { cam.mode = 'ortho'; this.emit('viewmode'); }
+      if (az != null) cam.az = ((az % 360) + 540) % 360 - 180;
+      if (el != null) cam.el = this.fixEl(el);
+      cam.update();
+      this.render();
+      this.emit('camera');
+      this.autosave();
+    }
+
+    /**
+     * 设置视角基准面：ref 为平面 / 多边形 id 或三点数组；null 恢复为 xOy 底面。
+     * 切换时保持画面不动，只改变之后旋转所参照的"地面"。
+     */
+    setViewBase(ref) {
+      const cam = this.cam;
+      let base = null;
+      if (ref != null) {
+        this.S.recompute();
+        const pl = this.S.ctx.plane(ref);
+        let n = V.norm(pl.n);
+        // 法向取当前看到的那一侧为"上"（几乎侧对着看时，取屏幕上方一侧）
+        const up = V.dot(n, cam.a2), fw = V.dot(n, cam.F);
+        if (Math.abs(fw) > 0.1 ? fw < 0 : up < 0) n = V.neg(n);
+        let e1 = V.sub(pl.u, V.scale(n, V.dot(pl.u, n)));
+        e1 = V.norm(e1);
+        const e2 = V.cross(n, e1);
+        let label;
+        if (Array.isArray(ref)) label = '平面 ' + ref.map((id) => (this.S.map.get(id) || {}).name || '?').join('');
+        else { const o = this.S.map.get(ref); label = (o && o.type === 'polygon' ? '平面 ' : '') + this.S.displayName(o); }
+        base = { e1, e2, n, label };
+      }
+      const F = cam.F.slice(), right = cam.a1.slice();
+      if (cam.mode === 'oblique') { cam.mode = 'ortho'; this.emit('viewmode'); }
+      cam.base = base;
+      const a = cam.anglesFor(F, right);
+      cam.az = a.az; cam.el = this.fixEl(a.el);
+      cam.update();
+      this.render();
+      this.emit('camera');
+      this.emit('viewbase');
+      this.autosave();
+    }
+    viewBaseLabel() { return this.cam.base ? this.cam.base.label || '自定义平面' : '底面 xOy'; }
+
+    setView(az, el) {
+      this.cam.mode = 'ortho';
+      if (this.cam.base) { this.cam.base = null; this.emit('viewbase'); }
+      this.cam.az = az; this.cam.el = el;
+      this.cam.update();
+      this.fit();
+      this.emit('viewmode');
+    }
+
+    // ------------------------------------------------------------ 导出
+    exportDL() {
+      const dl = SG.Renderer.build(this.S, this.cam, this.viewOptions(true), {});
+      if (this.ink && this.view.exportInk !== false) this.ink.addTo(dl);
+      return dl;
+    }
+    exportCanvas(scale) {
+      scale = scale || 3;
+      const dl = this.exportDL();
+      const tmp = document.createElement('canvas');
+      const box = SG.HUD ? SG.HUD.addToExport(this, dl, SG.Backend.contentBox(dl)) : SG.Backend.contentBox(dl);
+      const m = 16;
+      tmp.width = Math.ceil((box.w + 2 * m) * scale);
+      tmp.height = Math.ceil((box.h + 2 * m) * scale);
+      const ctx = tmp.getContext('2d');
+      ctx.setTransform(scale, 0, 0, scale, (-box.x + m) * scale, (-box.y + m) * scale);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(box.x - m, box.y - m, box.w + 2 * m, box.h + 2 * m);
+      SG.Backend.draw(ctx, dl);
+      return tmp;
+    }
+    exportPNG() {
+      this.exportCanvas(3).toBlob((b) => UI.download(this.baseName() + '.png', b));
+    }
+    exportSVG() {
+      const dl = this.exportDL();
+      const box = SG.HUD ? SG.HUD.addToExport(this, dl, SG.Backend.contentBox(dl)) : SG.Backend.contentBox(dl);
+      const m = 16;
+      const svg = SG.Backend.toSVG(dl, { x: box.x - m, y: box.y - m, w: box.w + 2 * m, h: box.h + 2 * m }, '#fff');
+      UI.download(this.baseName() + '.svg', svg, 'image/svg+xml');
+    }
+    copyPNG() {
+      this.exportCanvas(3).toBlob(async (b) => {
+        if (UI.isNative()) { UI.download(this.baseName() + '.png', b); return; } // APK 中改为分享图片
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]);
+          UI.toast('图片已复制，可直接粘贴到 Word / PPT 中', 'ok');
+        } catch (e) { UI.toast('复制失败：浏览器不允许访问剪贴板，请改用导出 PNG', 'err'); }
+      });
+    }
+    // ------------------------------------------------------------ 左上角浮动面板
+    hudHas(kind, id) { return this.hud.items.some((x) => x.kind === kind && x.id === id); }
+    hudToggle(kind, id, on) {
+      const has = this.hudHas(kind, id);
+      if (on == null) on = !has;
+      if (on && !has) this.hud.items.push({ kind, id });
+      if (!on && has) this.hud.items = this.hud.items.filter((x) => !(x.kind === kind && x.id === id));
+      this.hud.open = true;
+      this.emit('hud');
+      this.autosave();
+    }
+    setControls(list) {
+      this.controls = list;
+      const ids = new Set(list.map((c) => c.id));
+      this.hud.items = this.hud.items.filter((x) => x.kind !== 'ctl' || ids.has(x.id));
+      this.emit('controls');
+      this.emit('hud');
+      this.autosave();
+    }
+
+    /** 当前题目（从题目新建时生成）：题目信息、控制面板、示意图视角等 */
+    setProblem(p, silent) {
+      this.problem = p;
+      if (p && !p.state) p.state = {};
+      this.emit('problem', silent);
+      if (!silent) this.autosave();
+    }
+    problemJSON() {
+      if (!this.problem) return null;
+      const p = Object.assign({}, this.problem);
+      delete p.images;
+      delete p.runtime;
+      return JSON.parse(JSON.stringify(p));
+    }
+
+    fileData() {
+      return { scene: this.S.toJSON(), cam: this.cam.toJSON(), work: this.work, problem: this.problemJSON(), controls: this.controls, hud: this.hud, ink: this.ink ? this.ink.toJSON() : undefined };
+    }
+    /** 文件名（不含扩展名）：上次保存时填的名称，否则用题目标题 */
+    baseName() {
+      const pb = this.problem && this.problem.info;
+      const n = this.fileName || (pb && pb.title) || '立体几何';
+      return n.replace(/[\\/:*?"<>|]/g, '_').trim() || '立体几何';
+    }
+    async saveFile() {
+      const r = await UI.form('保存', [{ key: 'n', label: '文件名', value: this.baseName() }], '保存');
+      if (!r) return;
+      this.fileName = (r.n || '').replace(/\.json$/i, '').trim() || null;
+      UI.download(this.baseName() + '.json', JSON.stringify(this.fileData(), null, 1), 'application/json');
+    }
+    loadData(data, keepUndo) {
+      const snap = this.snapshot();
+      try {
+        const sc = data.scene || data;
+        if (!sc.objects) throw new Error('文件格式不正确');
+        this.S.load(sc);
+        this.markSeen();
+        this.S.recompute();
+        if (data.cam) this.cam.load(data.cam);
+        if (this.ink) this.ink.load(data.ink);
+        this.work = data.work || { kind: 'xy', h: 0 };
+        this.controls = Array.isArray(data.controls) ? data.controls : [];
+        this.hud = data.hud && Array.isArray(data.hud.items) ? data.hud : { items: [] };
+        this.setProblem(data.problem || null, true);
+        this.emit('controls');
+        this.emit('hud');
+        if (keepUndo !== false) this.pushUndo(snap);
+        this.sel = [];
+        this.afterChange();
+        this.emit('viewmode');
+        this.emit('work');
+      } catch (e) {
+        this.restore(snap);
+        UI.toast('打开失败：' + e.message, 'err');
+      }
+    }
+  }
+
+  SG.App = App;
+  SG.PROVIDERS = PROVIDERS;
+  SG.DEFAULT_SETTINGS = DEFAULT_SETTINGS;
+})(globalThis.SG = globalThis.SG || {});
