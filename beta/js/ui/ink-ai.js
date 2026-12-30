@@ -29,6 +29,8 @@
       this.app = ink.app;
       this.box = h('div', { id: 'aibox', class: 'hidden' });
       this.app.canvas.parentElement.appendChild(this.box);
+      this.pill = h('button', { id: 'aipill', class: 'hidden', title: '展开 AI 笔的结果', onclick: () => this.fold(false) });
+      this.app.canvas.parentElement.appendChild(this.pill);
     }
     /** 看图用的模型：与"从题目新建"的识别步骤相同（DeepSeek 只有 Flash 能看图） */
     model() {
@@ -106,22 +108,25 @@
       this.busy = ctrl;
       ink.syncBar();
       const ui = this.open(true);
+      ink.glow = ids;
+      ink.schedule();
+      setTimeout(() => { ink.glow = null; ink.schedule(); }, 700);
       const t0 = Date.now(), th = ink.o.aiThink;
       let phase = '正在认字、想怎么画', got = 0;
-      const tick = () => { ui.status.textContent = phase + '…（' + Math.round((Date.now() - t0) / 1000) + ' 秒' + (got ? '，已生成 ' + got + ' 字' : '') + '）'; };
+      const tick = () => { this.say(ui, phase + '…（' + Math.round((Date.now() - t0) / 1000) + ' 秒' + (got ? '，已生成 ' + got + ' 字' : '') + '）'); };
       tick();
       const timer = setInterval(tick, 1000);
       try {
         for (let k = 0; ; k++) {
-          let before = ui.think.textContent;
+          let before = ui.text;
           if (before) before += '\n\n——— 重试 ———\n';
           const res = await SG.AIClient.chat({
             baseUrl: ai.baseUrl, apiKey: ai.apiKey, provider: ai.provider, model: this.model(), think: th !== 'off', effort: th, messages, signal: ctrl.signal,
             onDelta: ({ content, reasoning }) => {
-              if (reasoning) { ui.det.style.display = ''; ui.think.textContent = before + reasoning; ui.think.scrollTop = ui.think.scrollHeight; }
+              // 只记下文字，由 flush 每隔一会儿显示一次，避免写字时卡顿
+              if (reasoning) { ui.text = before + reasoning; this.flush(ui); }
+              if (content && !got) { phase = '正在写作图指令'; got = content.length; tick(); }
               got = content.length;
-              if (got) phase = '正在写作图指令';
-              tick();
             },
           });
           if (ctrl.signal.aborted) throw Object.assign(new Error(), { name: 'AbortError' });
@@ -142,10 +147,10 @@
       } catch (e) {
         clearInterval(timer);
         ui.det.open = false;
-        if (e.name === 'AbortError') ui.status.textContent = '已停止，图形没有改动。';
+        if (e.name === 'AbortError') this.say(ui, '已停止，图形没有改动。');
         else {
           ui.status.className = 'st err';
-          ui.status.textContent = e.cancelled ? '已取消，图形没有改动。' : '没有合成成功：' + e.message;
+          this.say(ui, e.cancelled ? '已取消，图形没有改动。' : '没有合成成功：' + e.message);
           if (e.read) this.readRow(ui, e.read, run);
         }
       } finally {
@@ -267,12 +272,36 @@
       const more = h('div');
       const stop = h('button', { class: 'btn', onclick: () => this.stop() }, '停止');
       this.box.innerHTML = '';
-      const fold = this.foldBtn = h('button', { class: 'x', title: '折叠 / 展开', onclick: () => { fold.textContent = this.box.classList.toggle('min') ? '▸' : '▾'; } }, '▾');
-      const hd = h('div', { class: 'hd', title: '按住可以拖动' }, h('b', null, '✦ AI 笔'), running ? stop : null, fold, h('button', { class: 'x', title: '关闭', onclick: () => this.box.classList.add('hidden') }, '✕'));
+      const hd = h('div', { class: 'hd', title: '按住可以拖动' }, h('b', null, '✦ AI 笔'), running ? stop : null, h('button', { class: 'x', title: '收起（内容不会丢，点“AI 笔”小标签再展开）', onclick: () => this.fold(true) }, '✕'));
       this.drag(hd);
       this.box.append(hd, status, det, more);
-      this.box.classList.remove('hidden', 'min');
-      return { status, think, det, more, stop };
+      const ui = (this.ui = { status, think, det, more, stop, text: '', shown: think.appendChild(document.createTextNode('')) });
+      det.addEventListener('toggle', () => this.flush(ui, true));
+      this.fold(false);
+      return ui;
+    }
+    /** 收成一个小标签 / 重新展开；内容一直保留到下次合成 */
+    fold(on) {
+      this.box.classList.toggle('hidden', on);
+      this.pill.classList.toggle('hidden', !on);
+      if (!on && this.ui) this.flush(this.ui, true);
+    }
+    /** 状态文字：卡片和小标签上都显示 */
+    say(ui, text) {
+      ui.status.textContent = text;
+      if (ui === this.ui) this.pill.textContent = '✦ AI 笔　' + (text.length > 22 ? text.slice(0, 22) + '…' : text) + '　▸';
+    }
+    /** 把思考文字显示出来：最多每 0.4 秒一次，只追加新增的部分；收起时不显示，展开时再补上 */
+    flush(ui, now) {
+      if (!now) { if (!ui.wait) ui.wait = setTimeout(() => this.flush(ui, true), 400); return; }
+      clearTimeout(ui.wait); ui.wait = 0;
+      if (!ui.text) return;
+      if (ui.det.style.display) ui.det.style.display = '';
+      if (!ui.det.open || this.box.classList.contains('hidden')) return;
+      const n = ui.shown.length;
+      if (ui.text.length === n) return;
+      ui.shown.appendData(ui.text.slice(n));
+      ui.think.scrollTop = 1e7;
     }
     /** 拖动卡片，免得挡住字迹 */
     drag(hd) {
@@ -306,18 +335,19 @@
       ui.more.append(h('div', { class: 'lb' }, '认出的内容（认错了可以直接改）'), ta, h('div', { class: 'btnrow' }, redo));
     }
     done(ui, data, run) {
+      this.flush(ui, true);
       ui.det.open = false;
       const n = run.created.length;
-      if (run.none) { ui.status.className = 'st err'; ui.status.textContent = '这次没有画图'; } else {
+      if (run.none) { ui.status.className = 'st err'; this.say(ui, '这次没有画图'); } else {
         ui.status.className = 'st ok';
-        ui.status.textContent = '✓ 已合成' + (n ? '，新画了 ' + n + ' 个对象' : '') + (run.ctls ? '，新增 ' + run.ctls.n + ' 个控件（在"控制"标签页）' : '');
+        this.say(ui, '✓ 已合成' + (n ? '，新画了 ' + n + ' 个对象' : '') + (run.ctls ? '，新增 ' + run.ctls.n + ' 个控件（在"控制"标签页）' : ''));
       }
       if (data.message) ui.more.append(SG.MD.el(data.message));
       if (data.read) this.readRow(ui, data.read, run);
-      if (!run.none) ui.more.append(h('div', { class: 'btnrow' }, this.app.figs.list.length > 1 && data.mode === 'new' ? h('button', { class: 'btn', title: '删掉画布上的其他图形（可以撤销）', onclick: (e) => { this.onlyThis(); e.target.remove(); } }, '只留这个新图') : null, h('button', { class: 'btn danger', onclick: (e) => { if (this.undo(run)) { ui.status.className = 'st'; ui.status.textContent = '已撤销这次合成，字迹还在，可以重新合成。'; e.target.remove(); } } }, '撤销这次合成')));
-      // 卡片挡住了字迹：画好后自动折叠，点 ▸ 再展开
+      if (!run.none) ui.more.append(h('div', { class: 'btnrow' }, this.app.figs.list.length > 1 && data.mode === 'new' ? h('button', { class: 'btn', title: '删掉画布上的其他图形（可以撤销）', onclick: (e) => { this.onlyThis(); e.target.remove(); } }, '只留这个新图') : null, h('button', { class: 'btn danger', onclick: (e) => { if (this.undo(run)) { ui.status.className = 'st'; this.say(ui, '已撤销这次合成，字迹还在，可以重新合成。'); e.target.remove(); } } }, '撤销这次合成')));
+      // 卡片挡住了字迹：画好后自动收成小标签
       const x = this.box, l = this.ink.strokes.filter((s) => run.ids.has(s.id));
-      if (!run.none && l.length) { const b = this.union(l); if (b[0] < x.offsetLeft + x.offsetWidth && b[2] > x.offsetLeft && b[1] < x.offsetTop + x.offsetHeight && b[3] > x.offsetTop) this.foldBtn.click(); }
+      if (!run.none && l.length) { const b = this.union(l); if (b[0] < x.offsetLeft + x.offsetWidth && b[2] > x.offsetLeft && b[1] < x.offsetTop + x.offsetHeight && b[3] > x.offsetTop) this.fold(true); }
     }
     onlyThis() {
       const app = this.app, S = app.S, f = app.figs.cur();

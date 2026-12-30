@@ -146,12 +146,12 @@
     newId() { return 'k' + (++this.seq); }
     /** 开始 / 结束一次可撤销的修改 */
     begin() { return { snap: this.app.snapshot(), was: this.strokes }; }
-    commit(b) {
+    commit(b, light) {
       if (this.strokes !== b.was) { this.app.pushUndo(b.snap); this.app.autosave(); }
       this.app.emit('ink');
       this.prune();
-      this.syncBar();
-      this.app.render();
+      if (!light || this.o.tool === 'ai') this.syncBar();
+      this.schedule();
     }
     edit(fn) { const b = this.begin(); fn(); this.commit(b); }
 
@@ -271,8 +271,20 @@
       } else { ctx.lineWidth = s.w + add; ctx.stroke(this.path(s)); }
       ctx.restore();
     }
-    schedule() { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = null; this.paint(); }); }
-    paint() {
+    schedule() { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = null; this.paint(true); }); }
+    /** 书写时的快速重画：之前的笔迹用缓存的底图，只画正在写的这一笔 */
+    paintLive() {
+      const cv = this.cv, ctx = cv.getContext('2d'), dpr = window.devicePixelRatio || 1;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      ctx.drawImage(this.under, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.lineCap = ctx.lineJoin = 'round';
+      this.stroke(ctx, this.g.s);
+    }
+    paint(live) {
+      if (live && this.underOk && this.g && this.g.kind === 'write') { this.paintLive(); return; }
+      this.underOk = false;
       const cv = this.cv, base = this.app.canvas, dpr = window.devicePixelRatio || 1;
       this.settle();
       if (cv.width !== base.width || cv.height !== base.height) { cv.width = base.width; cv.height = base.height; }
@@ -281,11 +293,19 @@
       ctx.clearRect(0, 0, base.clientWidth, base.clientHeight);
       ctx.lineCap = ctx.lineJoin = 'round';
       const sel = this.strokes.filter((s) => this.sel.has(s.id));
-      for (const s of this.strokes) if (s.ai && !s.sent) this.stroke(ctx, s, 'rgba(112,72,232,.16)'); // 还没合成的 AI 笔迹带浅紫色底
+      if (this.glow) for (const s of this.strokes) if (this.glow.has(s.id)) this.stroke(ctx, s, 'rgba(112,72,232,.22)'); // 刚发送的字迹闪一下
       for (const s of sel) this.stroke(ctx, s, true);
       for (const s of this.strokes) this.stroke(ctx, s);
       const g = this.g;
-      if (g && g.kind === 'write') this.stroke(ctx, g.s);
+      if (g && g.kind === 'write') {
+        const u = this.under || (this.under = document.createElement('canvas'));
+        if (u.width !== cv.width || u.height !== cv.height) { u.width = cv.width; u.height = cv.height; }
+        const uc = u.getContext('2d');
+        uc.clearRect(0, 0, u.width, u.height);
+        uc.drawImage(cv, 0, 0);
+        this.underOk = true;
+        this.stroke(ctx, g.s);
+      }
       const ring = (a) => { const o = this.origin(a); ctx.beginPath(); ctx.arc(o[0], o[1], 9, 0, 7); ctx.strokeStyle = '#f08c00'; ctx.lineWidth = 2.5; ctx.stroke(); return o; };
       // 选中的笔记：虚线框；跟随图形的再连到所挂位置
       if (sel.length) {
@@ -519,7 +539,8 @@
       g.px.push([x, y]);
       const p = [r3((x - g.og[0]) / k), r3((y - g.og[1]) / k)];
       if (g.pen) { const pr = e.pressure || 0.5, q = g.s.pts[g.s.pts.length - 1]; p.push(Math.round((q ? q[2] * 0.6 + pr * 0.4 : pr) * 100) / 100); }
-      g.s = Object.assign({}, g.s, { pts: g.s.pts.concat([p]) });
+      g.s.pts.push(p); // 写完之前可以直接改
+      this.paths.delete(g.s);
     }
     move(x, y, e) {
       const g = this.g;
@@ -564,7 +585,7 @@
       }
       this.strokes = this.strokes.concat([s]);
       this.prev = { id: s.id, t: now };
-      this.commit(b);
+      this.commit(b, true);
     }
     /** 放弃当前手势（第二根手指按下、切换工具时） */
     cancel() {
