@@ -5,6 +5,7 @@
  *   · 坐标以"画面单位"（像素 / cam.scale）记录，所以会随缩放、平移一起变化；
  *   · a 为空：坐标相对画面中心，旋转图形时不动；
  *   · a = { id }（点）或 { id, u, v }（面上的位置）：坐标相对该点在屏幕上的投影，跟着图形转，始终正对屏幕。
+ * AI 笔写的另有 ai:1，合成过的有 sent:1（见 ink-ai.js）。
  * stroke 一经写入就不再改动（修改时换成新对象），因此撤销快照只需保存引用。
  */
 (function (SG) {
@@ -12,7 +13,7 @@
   const { V, G, UI } = SG;
   const { h } = UI;
 
-  const COLORS = ['#1a1a1a', '#e03131', '#1f6fd1', '#2b8a3e', '#f08c00'];
+  const COLORS = ['#1a1a1a', '#e03131', '#1f6fd1', '#2b8a3e', '#f08c00', '#7048e8'];
   const WIDTHS = [2.5, 5];
   const ERASER = [8, 16, 32];
   const r3 = (x) => Math.round(x * 1000) / 1000;
@@ -71,10 +72,13 @@
       this.target = app.cam.target;
       this.seq = 0;
       this.sel = new Set();
-      this.versions = [{ strokes: [], target: this.target }];
+      this.epoch = 0;            // 每次"保持字迹不动地换视角"后加一；撤销跨过它时连视角一起恢复
+      this.epochs = [{}];
+      this.epoch0 = 0;           // 换文件的次数
+      this.versions = [{ strokes: [], target: this.target, epoch: 0 }];
       this.last = new WeakMap(); // 所挂位置最近一次的空间坐标（对象被删时用）
       this.paths = new WeakMap();
-      this.o = Object.assign({ tool: 'pen', color: COLORS[1], width: 0, follow: false, erase: 'stroke', size: 1, finger: false }, UI.LS.get('sg.pen', {}));
+      this.o = Object.assign({ tool: 'pen', color: COLORS[1], width: 0, follow: false, erase: 'stroke', size: 1, finger: false, aiColor: COLORS[5], aiWidth: 0, aiThink: 'high', aiAll: false }, UI.LS.get('sg.pen', {}));
       this.touches = new Map();
       this.penSeen = false;
       this.cv = h('canvas', { id: 'ink' });
@@ -82,6 +86,7 @@
       stage.insertBefore(this.cv, app.canvas.nextSibling);
       this.bar = h('div', { id: 'penbar', class: 'hidden' });
       stage.appendChild(this.bar);
+      this.ai = new SG.InkAI(this);
       this.bind();
       app.on('draw', () => this.paint());
       app.on('change', () => { this.prune(); this.syncBar(); });
@@ -96,14 +101,33 @@
     /** 当前笔记的版本号（供撤销快照使用） */
     version() {
       const l = this.versions[this.versions.length - 1];
-      if (l.strokes !== this.strokes || l.target !== this.target) this.versions.push({ strokes: this.strokes, target: this.target });
+      if (l.strokes !== this.strokes || l.target !== this.target || l.epoch !== this.epoch) this.versions.push({ strokes: this.strokes, target: this.target, epoch: this.epoch });
       return this.versions.length - 1;
     }
     restore(i) {
       const v = this.versions[i];
       if (!v) return;
+      if (v.epoch !== this.epoch) {
+        this.epochs[this.epoch].cam = this.cam.toJSON();
+        this.cam.load(this.epochs[v.epoch].cam);
+        this.epoch = v.epoch;
+        this.app.emit('viewmode'); this.app.emit('viewbase'); this.app.emit('camera');
+      }
       this.strokes = v.strokes; this.target = v.target;
       this.prune();
+    }
+    /** 执行 fn（会改变视野的缩放、中心），固定在屏幕上的字迹保持原来的位置和大小 */
+    keepScreen(fn) {
+      this.settle();
+      const cam = this.cam, k0 = cam.scale, o0 = [cam.cx, cam.cy];
+      this.version();
+      this.epochs[this.epoch].cam = cam.toJSON();
+      fn();
+      this.epoch = this.epochs.push({}) - 1;
+      const k = cam.scale, r = k0 / k, dx = (o0[0] - cam.cx) / k, dy = (o0[1] - cam.cy) / k;
+      const r5 = (x) => Math.round(x * 1e5) / 1e5;
+      this.strokes = this.strokes.map((s) => (s.a ? s : Object.assign({}, s, { w: r5(s.w * r), pts: s.pts.map((p) => [r5(p[0] * r + dx), r5(p[1] * r + dy)].concat(p.slice(2))) })));
+      this.target = cam.target;
     }
     toJSON() { return { target: this.target, strokes: this.strokes }; }
     load(j) {
@@ -112,8 +136,11 @@
       this.target = (j && j.target) || this.cam.target;
       for (const s of list) { const n = parseInt(String(s.id).slice(1), 10); if (n > this.seq) this.seq = n; }
       this.sel.clear();
+      this.epoch0++;
+      this.ai.stop();
     }
-    clear() { this.strokes = []; this.sel.clear(); }
+    clear() { this.strokes = []; this.sel.clear(); this.ai.stop(); }
+    box(s) { return bbox(this.screen(s)); }
     prune() { const ids = new Set(this.strokes.map((s) => s.id)); for (const id of [...this.sel]) if (!ids.has(id)) this.sel.delete(id); }
     newId() { return 'k' + (++this.seq); }
     /** 开始 / 结束一次可撤销的修改 */
@@ -229,7 +256,7 @@
       ctx.save();
       ctx.translate(o[0], o[1]);
       ctx.scale(k, k);
-      ctx.strokeStyle = extra ? 'rgba(31,111,209,.28)' : s.c;
+      ctx.strokeStyle = extra ? (extra === true ? 'rgba(31,111,209,.28)' : extra) : s.c;
       ctx.globalAlpha = s.hl && !extra ? 0.35 : 1;
       const add = extra ? 7 / k : 0;
       if (!extra && s.pts[0].length > 2) {
@@ -252,6 +279,7 @@
       ctx.clearRect(0, 0, base.clientWidth, base.clientHeight);
       ctx.lineCap = ctx.lineJoin = 'round';
       const sel = this.strokes.filter((s) => this.sel.has(s.id));
+      for (const s of this.strokes) if (s.ai && !s.sent) this.stroke(ctx, s, 'rgba(112,72,232,.16)'); // 还没合成的 AI 笔迹带浅紫色底
       for (const s of sel) this.stroke(ctx, s, true);
       for (const s of this.strokes) this.stroke(ctx, s);
       const g = this.g;
@@ -360,6 +388,7 @@
       const row1 = h('div', { class: 'pr' },
         B('✋ 选择', this.hand, () => this.set('tool', 'hand'), '不写字：直接旋转图形、选择对象、拖动点（快捷键 V）'),
         B('✎ 笔', o.tool === 'pen', () => this.set('tool', 'pen'), '书写（快捷键 B）'),
+        B('✦ AI 笔', o.tool === 'ai', () => this.set('tool', 'ai'), '写下作图要求或抄一道题，点"合成图形"让 AI 画出来（快捷键 A）'),
         B('荧光笔', o.tool === 'hl', () => this.set('tool', 'hl'), '半透明，用来圈重点'),
         B('橡皮', o.tool === 'erase', () => this.set('tool', 'erase')),
         B('圈选', o.tool === 'lasso', () => this.set('tool', 'lasso'), '圈住笔记后移动、修改；只会选中笔记'),
@@ -372,6 +401,8 @@
       if (o.tool === 'pen' || o.tool === 'hl') {
         add(colors(o.color, (c) => this.set('color', c)), sep(), B('细', o.width === 0, () => this.set('width', 0)), B('粗', o.width === 1, () => this.set('width', 1)), sep(),
           B('跟随图形：' + (o.follow ? '开' : '关'), o.follow, () => this.set('follow', !o.follow), '开：写下的笔记挂在附近的点或面上，跟着图形一起转；关：固定在屏幕上', 'follow'));
+      } else if (o.tool === 'ai') {
+        add(this.ai.row(B, sep, colors));
       } else if (o.tool === 'erase') {
         add([['stroke', '整笔擦'], ['part', '局部擦'], ['lasso', '圈选擦']].map(([k, l]) => B(l, o.erase === k, () => this.set('erase', k))));
         if (o.erase === 'part') add(sep(), ['小', '中', '大'].map((l, i) => B(l, o.size === i, () => this.set('size', i))));
@@ -379,7 +410,8 @@
         const sel = this.strokes.filter((s) => this.sel.has(s.id));
         if (!sel.length) add(h('span', { class: 'tip' }, '圈住要选的笔记，或直接点一条笔记'));
         else {
-          const n = sel.filter((s) => s.a).length;
+          const n = sel.filter((s) => s.a).length, ais = sel.filter((s) => s.ai);
+          if (ais.length) add(this.ai.goBtn(ais.length, () => this.ai.run(this.strokes.filter((s) => s.ai && this.sel.has(s.id))), '✦ 合成选中的（' + ais.length + ' 笔）'), sep());
           add(B('复制', false, () => this.copySel()), B('删除', false, () => this.deleteSel(), '', 'danger'), sep(), colors(null, (c) => this.mapSel((s) => Object.assign({}, s, { c }))), sep(),
             B('跟随图形：' + (n === sel.length ? '开' : n ? '部分' : '关'), n > 0, () => this.followSel(n < sel.length), '打开：挂到各自最近的点或面上；关闭：停在屏幕上', 'follow'),
             B('改挂到…', false, () => this.pickAnchor(), '在图形上点一个点或面，让选中的笔记跟着它'));
@@ -397,7 +429,7 @@
     copySel() {
       const d = 24 / this.cam.scale;
       this.edit(() => {
-        const add = this.strokes.filter((s) => this.sel.has(s.id)).map((s) => Object.assign(this.shift(s, d, d), { id: this.newId() }));
+        const add = this.strokes.filter((s) => this.sel.has(s.id)).map((s) => { const c = Object.assign(this.shift(s, d, d), { id: this.newId() }); delete c.sent; return c; });
         this.strokes = this.strokes.concat(add);
         this.sel = new Set(add.map((s) => s.id));
       });
@@ -465,8 +497,10 @@
       } else {
         const hl = o.tool === 'hl';
         const pen = e.pointerType === 'pen' && !hl;
-        const s = { id: this.newId(), pts: [], c: o.color, w: r3((WIDTHS[o.width] * (hl ? 6 : 1)) / k) };
+        const ai = o.tool === 'ai';
+        const s = { id: this.newId(), pts: [], c: ai ? o.aiColor : o.color, w: r3((WIDTHS[ai ? o.aiWidth : o.width] * (hl ? 6 : 1)) / k) };
         if (hl) s.hl = 1;
+        if (ai) s.ai = 1;
         this.g = { kind: 'write', s, pen, og: this.origin(null), px: [] };
         this.addPt(x, y, e);
       }
@@ -510,7 +544,7 @@
     finishStroke(s) {
       const px = bbox(this.screen(s)), now = Date.now();
       const b = this.begin();
-      if (this.o.follow) {
+      if (this.o.follow && !s.ai) {
         // 间隔很短、位置挨着的几笔算同一条笔记，挂在同一个位置
         const l = this.prev;
         const lastS = l && this.strokes.find((t) => t.id === l.id);
@@ -597,6 +631,7 @@
         if (plain && k === 'b') { if (!this.on) this.setOn(true); this.set('tool', 'pen'); }
         else if (!this.on) return;
         else if (plain && k === 'v') this.set('tool', 'hand');
+        else if (plain && k === 'a') this.set('tool', 'ai');
         else if (this.hand) { // 其余按键交给图形；没有选中对象时 Esc 退出画笔
           if (e.key !== 'Escape' || this.app.sel.length || this.ui.menu) return;
           this.setOn(false);

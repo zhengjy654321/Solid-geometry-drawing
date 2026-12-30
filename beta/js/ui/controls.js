@@ -297,5 +297,16 @@
     return (Array.isArray(list) ? list : []).filter((c) => c && TYPES[c.type]).map((c) => Object.assign({}, c, { id: newId() }));
   }
 
-  SG.Controls = { widget, editControl, ControlsPanel, normalizeAI, TYPES };
+  /** 添加 AI 设计的控件；返回 { n 个数, pins 上屏个数 }，没有可用的则返回 null */
+  function addAI(app, ctls) {
+    const list = normalizeAI(ctls);
+    if (!list.length) return null;
+    const pins = list.filter((x) => x.pin).map((x) => x.id);
+    for (const x of list) delete x.pin;
+    app.setControls(app.controls.concat(list));
+    for (const id of pins) app.hudToggle('ctl', id, true);
+    return { n: list.length, pins: pins.length };
+  }
+
+  SG.Controls = { addAI, widget, editControl, ControlsPanel, normalizeAI, TYPES };
 })(globalThis.SG = globalThis.SG || {});

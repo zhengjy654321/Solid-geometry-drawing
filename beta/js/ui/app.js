@@ -243,7 +243,7 @@
     }
 
     /** 根据场景内容调整视野 */
-    fit() {
+    fit(rect) {
       this.S.recompute();
       let min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
       const add = (p, r) => { r = r || 0; for (let i = 0; i < 3; i++) { min[i] = Math.min(min[i], p[i] - r); max[i] = Math.max(max[i], p[i] + r); } };
@@ -255,6 +255,16 @@
         if (o.type === 'plane') for (const p of SG.Renderer.planeCorners(o.v, o.style.size)) add(p);
       }
       if (!isFinite(min[0])) { min = [-2, -2, 0]; max = [2, 2, 2]; }
+      if (rect) { // 放进屏幕上指定的区域
+        const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
+        this.cam.setSize(rect.w, rect.h);
+        this.cam.fit(min, max, 0.8);
+        this.cam.setSize(W, H);
+        this.cam.panX = rect.x + rect.w / 2 - W / 2;
+        this.cam.panY = rect.y + rect.h / 2 - H / 2;
+        this.render();
+        return;
+      }
       // 右下角的视角控制器展开时，让出它所占的宽度，避免图形被挡住
       const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
       const vc = document.getElementById('viewctl');
