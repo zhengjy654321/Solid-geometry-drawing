@@ -87,7 +87,7 @@
       app.on('change', () => { this.prune(); this.syncBar(); });
       app.on('tool', (id) => {
         if (this.picking && id !== 'inkAnchor') { this.picking = false; if (id === 'select') { this.setOn(true, true); return; } }
-        if (this.on && id !== 'select') this.setOn(false);
+        if (this.on) this.setOn(false); // 点了左侧任何工具（包括"选择"）都退出画笔
       });
     }
     get cam() { return this.app.cam; }
@@ -313,32 +313,53 @@
     // ------------------------------------------------------------ 模式开关与工具条
     setOn(on, keep) {
       this.cancel();
-      this.on = on;
       if (!keep) this.sel.clear();
       if (on) {
-        if (this.ui.toolId !== 'select') this.ui.setTool('select');
+        if (this.ui.toolId !== 'select') this.ui.setTool('select'); // 先换工具再打开，避免被上面的监听关掉
+        if (this.hand) this.o.tool = 'pen';
+      }
+      this.on = on;
+      if (on) {
         this.ui.clearLayer();
         this.app.select([]);
       }
       this.app.hover = null;
-      this.cv.classList.toggle('on', on);
       this.app.emit('pen', on);
       this.syncBar();
       this.app.render();
       this.ui.updateStatus();
     }
+    /** 画笔里的"选择"：工具条还在，但手势交给图形（旋转、选对象、拖动点） */
+    get hand() { return this.o.tool === 'hand'; }
     toggle() { this.setOn(!this.on); }
-    set(k, v) { this.o[k] = v; if (k === 'tool' && v !== 'lasso') this.sel.clear(); UI.LS.set('sg.pen', this.o); this.syncBar(); this.schedule(); }
+    set(k, v) {
+      this.o[k] = v;
+      if (k === 'tool') {
+        if (v !== 'lasso') this.sel.clear();
+        this.cancel();
+        this.mouse = null;
+        this.ui.clearLayer();
+        this.app.select([]);
+        this.ui.updateStatus();
+      }
+      UI.LS.set('sg.pen', this.o);
+      this.syncBar();
+      this.schedule();
+    }
     eraserR() { return this.o.erase === 'part' ? ERASER[this.o.size] : 9; }
     syncBar() {
       const bar = this.bar, o = this.o;
       bar.classList.toggle('hidden', !this.on);
+      this.cv.classList.toggle('on', this.on && !this.hand);
+      document.body.classList.toggle('pen-on', this.on);
+      document.body.classList.toggle('pen-hand', this.on && this.hand);
       if (!this.on) return;
       const B = (label, active, fn, title, cls) => h('button', { class: (active ? 'on ' : '') + (cls || ''), title: title || label, onclick: fn }, label);
       const colors = (cur, fn) => COLORS.map((c) => h('button', { class: 'dot' + (c === cur ? ' on' : ''), title: '颜色', style: { background: c }, onclick: () => fn(c) }));
       const sep = () => h('i', { class: 'sep' });
       const row1 = h('div', { class: 'pr' },
-        B('✎ 笔', o.tool === 'pen', () => this.set('tool', 'pen')),
+        B('✋ 选择', this.hand, () => this.set('tool', 'hand'), '不写字：直接旋转图形、选择对象、拖动点（快捷键 V）'),
+        B('✎ 笔', o.tool === 'pen', () => this.set('tool', 'pen'), '书写（快捷键 B）'),
         B('荧光笔', o.tool === 'hl', () => this.set('tool', 'hl'), '半透明，用来圈重点'),
         B('橡皮', o.tool === 'erase', () => this.set('tool', 'erase')),
         B('圈选', o.tool === 'lasso', () => this.set('tool', 'lasso'), '圈住笔记后移动、修改；只会选中笔记'),
@@ -354,7 +375,7 @@
       } else if (o.tool === 'erase') {
         add([['stroke', '整笔擦'], ['part', '局部擦'], ['lasso', '圈选擦']].map(([k, l]) => B(l, o.erase === k, () => this.set('erase', k))));
         if (o.erase === 'part') add(sep(), ['小', '中', '大'].map((l, i) => B(l, o.size === i, () => this.set('size', i))));
-      } else {
+      } else if (o.tool === 'lasso') {
         const sel = this.strokes.filter((s) => this.sel.has(s.id));
         if (!sel.length) add(h('span', { class: 'tip' }, '圈住要选的笔记，或直接点一条笔记'));
         else {
@@ -364,9 +385,10 @@
             B('改挂到…', false, () => this.pickAnchor(), '在图形上点一个点或面，让选中的笔记跟着它'));
         }
       }
-      if (this.penSeen) add(sep(), B('手指书写', o.finger, () => this.set('finger', !o.finger), '已识别到触控笔，默认不让手指写字（防误触）'));
+      if (this.penSeen && !this.hand) add(sep(), B('手指书写', o.finger, () => this.set('finger', !o.finger), '已识别到触控笔，默认不让手指写字（防误触）'));
       bar.innerHTML = '';
-      bar.append(row1, row2);
+      bar.append(row1);
+      if (row2.childNodes.length) bar.append(row2);
     }
 
     // ------------------------------------------------------------ 选中笔记的操作
@@ -570,8 +592,15 @@
       cv.addEventListener('pointerleave', () => { this.mouse = null; this.schedule(); });
       cv.addEventListener('wheel', (e) => { e.preventDefault(); const [x, y] = pos(e); this.ui.zoomAt(x, y, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
       window.addEventListener('keydown', (e) => {
-        if (!this.on || /INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '') || !document.getElementById('modal').classList.contains('hidden')) return;
-        if (e.key === 'Escape') { if (this.sel.size) { this.sel.clear(); this.syncBar(); this.schedule(); } else this.setOn(false); }
+        if (/INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '') || !document.getElementById('modal').classList.contains('hidden')) return;
+        const k = e.key.toLowerCase(), plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+        if (plain && k === 'b') { if (!this.on) this.setOn(true); this.set('tool', 'pen'); }
+        else if (!this.on) return;
+        else if (plain && k === 'v') this.set('tool', 'hand');
+        else if (this.hand) { // 其余按键交给图形；没有选中对象时 Esc 退出画笔
+          if (e.key !== 'Escape' || this.app.sel.length || this.ui.menu) return;
+          this.setOn(false);
+        } else if (e.key === 'Escape') { if (this.sel.size) { this.sel.clear(); this.syncBar(); this.schedule(); } else this.setOn(false); }
         else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (this.sel.size) this.deleteSel(); }
         else return;
         e.stopImmediatePropagation();

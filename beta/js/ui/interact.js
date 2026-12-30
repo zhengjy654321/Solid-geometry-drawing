@@ -474,7 +474,7 @@
       }
     }
     updateStatus(extra) {
-      if (this.app.ink && this.app.ink.on) { this.app.emit('status', '<b>画笔</b>：单指或笔书写，双指缩放、平移；鼠标右键拖动可旋转图形，也可用右下角的"视角"。Esc 退出'); return; }
+      if (this.app.ink && this.app.ink.on && !this.app.ink.hand) { this.app.emit('status', '<b>画笔</b>：单指或笔书写，双指缩放、平移；鼠标右键拖动可旋转图形，想用手旋转、选对象就点"选择"（V），继续写点"笔"（B）。Esc 退出'); return; }
       const t = this.tool;
       let s;
       if (!t || this.toolId === 'select') {

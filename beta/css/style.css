@@ -449,4 +449,6 @@ html.native body { padding-top: env(safe-area-inset-top, 0px); box-sizing: borde
 #penbar button.dot.on { box-shadow: 0 0 0 2.5px var(--accent); }
 #penbar .sep { width: 1px; height: 20px; background: var(--line); }
 #penbar .tip { color: var(--muted); font-size: 13px; padding: 5px; }
-@media (max-width: 700px) { #penbar { right: 10px; bottom: auto; top: 46px; } #ink.on ~ #pickbar { top: 230px; } #penbar button { padding: 6px 8px; font-size: 13px; } }
+@media (max-width: 700px) { #penbar { right: 10px; bottom: auto; top: 46px; } body.pen-on #pickbar { top: 230px; } #penbar button { padding: 6px 8px; font-size: 13px; } }
+/* 画笔中的"选择"：快捷操作、摇杆让到工具条上方 */
+@media (min-width: 701px) { body.pen-hand #quickbar, body.pen-hand #joystick { bottom: 104px; } }
