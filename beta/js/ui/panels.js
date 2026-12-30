@@ -291,7 +291,7 @@
     const S_ = (label, fn) => app.change(label, fn);
     if (o.v) {
       const fmt = (x) => Exact.recognize(x, { pi: false }) || Exact.fmtNum(x, 4);
-      pane.appendChild(field('坐标', h('span', { style: { fontFamily: 'Times New Roman, serif', fontSize: '14px' } }, '(' + o.v.map(fmt).join(', ') + ')')));
+      pane.appendChild(field('坐标', h('span', { style: { fontFamily: 'Times New Roman, serif', fontSize: '14px' } }, '(' + S.localPt(o).map(fmt).join(', ') + ')')));
     }
     const k = SG.Kinds[o.def.kind];
     if (k && k.draggable && o.def.kind !== 'free') {

@@ -153,6 +153,7 @@
 
     // ------------------------------------------------------------ 吸附
     snap(x, y, ev) {
+      if (this.app.figs.multi) this.app.figs.active = this.app.figs.nearest([x, y, x, y]) || this.app.figs.active;
       const S = this.S, cam = this.cam;
       const hits = this.hitAll(x, y);
       const noObj = ev && ev.altKey;
@@ -280,7 +281,8 @@
       const w = this.app.work;
       if (w.kind !== 'ref') {
         const ax = { xy: 2, xz: 1, yz: 0 }[w.kind];
-        return q.map((v, i) => (i === ax ? v : Math.round(v / st) * st));
+        const T = this.app.figs.T();
+        return q.map((v, i) => (i === ax ? v : Math.round((v - T[i]) / st) * st + T[i]));
       }
       const c = wp.center || wp.o;
       const d = V.sub(q, c);
@@ -554,7 +556,7 @@
       const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '面', plane: '平面', circle: '圆', sphere: '球', solid: '立体', trace: '轨迹', mark: '标注' }[o.type] || '';
       let s = typeName + ' ' + nm;
       if (o.type === 'segment' && o.v) s += '，长 ' + SG.Exact.fmtNum(V.dist(o.v.a, o.v.b), 3);
-      if (o.type === 'point' && o.v) s += ' (' + o.v.map((v) => SG.Exact.fmtNum(v, 2)).join(', ') + ')';
+      if (o.type === 'point' && o.v) s += ' (' + S.localPt(o).map((v) => SG.Exact.fmtNum(v, 2)).join(', ') + ')';
       if (o.parent && S.map.get(o.parent)) s += '（属于 ' + S.displayName(S.map.get(o.parent)) + '，双击选中整个立体）';
       return s;
     }
@@ -570,6 +572,7 @@
       return !!(k && k.draggable);
     }
     startDrag(o, x, y) {
+      this.app.figs.touch(o.id);
       this.drag = { kind: 'point', id: o.id, snap: this.app.snapshot(), moved: false, x0: x, y0: y };
       if (o.def.kind === 'solidVertex') {
         const so = this.S.map.get(o.def.solid);

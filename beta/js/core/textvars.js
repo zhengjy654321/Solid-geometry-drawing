@@ -26,10 +26,12 @@
   }
 
   function pt(S, name) {
-    const o = S.byName(String(name).trim());
+    const o = S.get(String(name).trim());
     if (!o || o.type !== 'point' || !o.v) throw new Error('无点 ' + name);
     return o.v;
   }
+
+  const loc = (S, name) => { pt(S, name); return S.localPt(S.get(String(name).trim())); };
 
   function evalToken(S, tok) {
     let [body, f] = tok.split('|');
@@ -44,10 +46,10 @@
         const O = pt(S, o);
         return fmtNum((V.angle(V.sub(pt(S, a), O), V.sub(pt(S, b), O)) * 180) / Math.PI, f, true);
       }
-      case 'x': return fmtNum(pt(S, arg)[0], f);
-      case 'y': return fmtNum(pt(S, arg)[1], f);
-      case 'z': return fmtNum(pt(S, arg)[2], f);
-      case '坐标': return '(' + pt(S, arg).map((v) => fmtNum(v, f)).join(', ') + ')';
+      case 'x': return fmtNum(loc(S, arg)[0], f);
+      case 'y': return fmtNum(loc(S, arg)[1], f);
+      case 'z': return fmtNum(loc(S, arg)[2], f);
+      case '坐标': return '(' + loc(S, arg).map((v) => fmtNum(v, f)).join(', ') + ')';
       case '度量': {
         // 按度量的名称、显示名或 id 查找
         const m = S.objects.find((o) => o.type === 'measure' && (o.id === arg || o.name === arg || S.displayName(o) === arg));

@@ -373,7 +373,7 @@
     deps: () => [],
     eval: (d) => {
       const n = { xy: [0, 0, 1], yz: [1, 0, 0], xz: [0, 1, 0] }[d.axis];
-      const o = V.scale(n, d.offset || 0);
+      const o = V.add(V.scale(n, d.offset || 0), d.t || [0, 0, 0]);
       const s = d.size || 2;
       const t = { xy: [[s, s, 0], [-s, -s, 0]], yz: [[0, s, s], [0, -s, -s]], xz: [[s, 0, s], [-s, 0, -s]] }[d.axis];
       return mkPlane(o, n, t.map((a) => V.add(a, o)));
@@ -499,6 +499,9 @@
       this.objects = [];
       this.map = new Map();
       this.seq = 0;
+      this.figs = []; // 多个图形并排时使用，见 figs.js
+      this.figView = null;
+      this.scope = null;
       this.listeners = [];
     }
 
@@ -506,6 +509,9 @@
       this.objects = [];
       this.map = new Map();
       this.seq = 0;
+      this.figs = [];
+      this.figView = null;
+      this._figMemo = null;
     }
 
     add(o) {
@@ -518,6 +524,7 @@
       if (o.name === undefined) o.name = this.autoName(o.type);
       this.objects.push(o);
       this.map.set(o.id, o);
+      this._figMemo = null;
       return o;
     }
 
@@ -530,6 +537,11 @@
     byName(name) {
       if (name == null) return null;
       const n = String(name).replace(/_/g, '').replace(/\s/g, '');
+      if (this.scope) { // 先在指定的图形中找，找不到再看全部
+        const all = this.objects, s = this.scope;
+        this.scope = null;
+        try { this.objects = all.filter((o) => { const f = this.figOf(o.id); return !f || f === s; }); const r = this.byName(name); if (r) return r; } finally { this.objects = all; this.scope = s; }
+      }
       for (const o of this.objects) if (o.name != null && String(o.name).replace(/_/g, '') === n) return o;
       // 线段、多边形用顶点名查找，如 "AB"、"ABCD"
       for (const o of this.objects) {
@@ -542,7 +554,7 @@
 
     nameUsed(name, except) {
       const n = String(name).replace(/_/g, '');
-      return this.objects.some((o) => o !== except && o.name != null && String(o.name).replace(/_/g, '') === n);
+      return this.objects.some((o) => o !== except && o.name != null && String(o.name).replace(/_/g, '') === n && (!this.scope || [null, this.scope].includes(this.figOf(o.id))));
     }
 
     autoName(type) {
@@ -683,6 +695,7 @@
 
     // ------------------------------------------------------------ 求值
     recompute() {
+      this._figMemo = null;
       this._memo = new Set();
       this._stack = new Set();
       for (const o of this.objects) this.evalObj(o);
@@ -773,12 +786,20 @@
     getParam(o, p) {
       let x = o.type === 'solid' && p.solid ? o.def.params : o.def;
       for (const k of p.key) x = x[k];
-      return x;
+      const s = this.absShift(o, p);
+      return s ? Math.round((x - s) * 1e9) / 1e9 : x;
+    }
+    /** 参数是绝对坐标时，所在图形在该方向上的平移（界面显示、修改的都是图形自身的坐标） */
+    absShift(o, p) {
+      if (!this.figs.length) return 0;
+      const k = p.key[p.key.length - 1], i = p.key[p.key.length - 2] === 'o' ? k : ['x', 'y', 'z'].indexOf(k);
+      const T = i >= 0 && i < 3 && this.shiftOf(o);
+      return T ? T[i] : 0;
     }
     setParam(o, p, val) {
       let x = o.type === 'solid' && p.solid ? o.def.params : o.def;
       for (let i = 0; i < p.key.length - 1; i++) x = x[p.key[i]];
-      x[p.key[p.key.length - 1]] = val;
+      x[p.key[p.key.length - 1]] = this.figs.length ? +val + this.absShift(o, p) : val;
     }
 
     // ------------------------------------------------------------ 序列化
@@ -791,11 +812,15 @@
           for (const k of Object.keys(o)) if (k !== 'v' && k !== 'err' && k[0] !== '_') r[k] = o[k];
           return JSON.parse(JSON.stringify(r));
         }),
+        figs: this.figs.length ? this.figs.map((f) => ({ id: f.id, c: f.c.slice(), T: f.T.slice() })) : undefined,
+        figView: this.figs.length ? this.figView : undefined,
       };
     }
     load(json) {
       this.clear();
       for (const o of json.objects || []) this.add(o);
+      this.figs = (json.figs || []).map((f) => ({ id: f.id, c: f.c.slice(), T: f.T.slice() }));
+      this.figView = json.figView || null;
     }
   }
 

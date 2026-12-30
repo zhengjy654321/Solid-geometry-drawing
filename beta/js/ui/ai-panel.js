@@ -365,14 +365,8 @@
         } catch (e) { it.err = e.message; return it; }
       }
       if (ctls.length) {
-        const list = SG.Controls.normalizeAI(ctls);
-        if (list.length) {
-          const pins = list.filter((x) => x.pin).map((x) => x.id);
-          for (const x of list) delete x.pin;
-          app.setControls(app.controls.concat(list));
-          for (const id of pins) app.hudToggle('ctl', id, true);
-          it.ctlOk = '✓ 已添加 ' + list.length + ' 个控件到"控制"分区' + (pins.length ? '，其中 ' + pins.length + ' 个已显示在画布左上角' : '') + '。';
-        }
+        const r = SG.Controls.addAI(app, ctls);
+        if (r) it.ctlOk = '✓ 已添加 ' + r.n + ' 个控件到"控制"分区' + (r.pins ? '，其中 ' + r.pins + ' 个已显示在画布左上角' : '') + '。';
       }
       return it;
     }

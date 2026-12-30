@@ -45,6 +45,7 @@
       this.S = new SG.Scene();
       this.C = new SG.Commands(this.S);
       this.cam = new SG.Camera();
+      this.figs = new SG.Figs(this);
       this.settings = deepMerge(DEFAULT_SETTINGS, UI.LS.get('sg.settings', {}));
       // 旧版保存的 DeepSeek 模型名（deepseek-chat / deepseek-reasoner）已停用，自动换成 deepseek-flash
       const ai = this.settings.ai;
@@ -131,6 +132,7 @@
       this.sel = this.sel.filter((id) => this.S.map.has(id));
       if (this.hover && !this.S.map.has(this.hover)) this.hover = null;
       this.recordTraces();
+      this.figs.tidy();
       this.render();
       this.emit('change');
       this.emit('select');
@@ -171,6 +173,7 @@
           if (i >= 0) this.sel.splice(i, 1); else this.sel.push(id);
         }
       } else this.sel = ids.slice();
+      if (this.figs.multi && ids.length) this.figs.touch(ids[ids.length - 1]);
       this.render();
       this.emit('select');
     }
@@ -180,9 +183,10 @@
     workPlane() {
       const w = this.work;
       const mk = (o, n, u, v) => ({ o, n, u, v, d: V.dot(n, o), center: o });
-      if (w.kind === 'xy') return mk([0, 0, w.h || 0], [0, 0, 1], [1, 0, 0], [0, 1, 0]);
-      if (w.kind === 'xz') return mk([0, w.h || 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, 1]);
-      if (w.kind === 'yz') return mk([w.h || 0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]);
+      const T = this.figs.T(); // 多个图形时以当前图形的原点为准
+      if (w.kind === 'xy') return mk(V.add([0, 0, w.h || 0], T), [0, 0, 1], [1, 0, 0], [0, 1, 0]);
+      if (w.kind === 'xz') return mk(V.add([0, w.h || 0, 0], T), [0, 1, 0], [1, 0, 0], [0, 0, 1]);
+      if (w.kind === 'yz') return mk(V.add([w.h || 0, 0, 0], T), [1, 0, 0], [0, 1, 0], [0, 0, 1]);
       try {
         const pl = this.S.ctx.plane(w.ref);
         return Object.assign({}, pl, { center: V.centroid(pl.anchors || [pl.o]) });
@@ -214,6 +218,7 @@
     }
     viewOptions(exportMode) {
       const v = Object.assign({}, this.view, { exportMode });
+      if (this.figs.multi) v.origin = this.figs.T();
       const isDefault = this.work.kind === 'xy' && !this.work.h;
       if (!exportMode && this.view.workGrid && !isDefault) v.workPlane = this.workPlane();
       return v;
@@ -232,6 +237,7 @@
       const w = cv.clientWidth, h = cv.clientHeight;
       if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
       this.cam.setSize(w, h);
+      this.figs.settle();
       const ctx = this.ctx;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = '#fff';
@@ -242,18 +248,23 @@
       this.emit('draw');
     }
 
-    /** 根据场景内容调整视野 */
-    fit(rect) {
-      this.S.recompute();
-      let min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-      const add = (p, r) => { r = r || 0; for (let i = 0; i < 3; i++) { min[i] = Math.min(min[i], p[i] - r); max[i] = Math.max(max[i], p[i] + r); } };
-      for (const o of this.S.objects) {
+    /** 依次给出决定图形大小的点（及半径） */
+    eachExtent(objs, add) {
+      for (const o of objs) {
         if (!o.v || o.hidden) continue;
         if (o.type === 'point') add(o.v);
         if (o.type === 'sphere') add(o.v.c, o.v.r);
         if (o.type === 'solid' && o.v.curved) { const c = o.v.curved; add(c.c0, c.r1); add(c.c1, Math.max(c.r2, 0.01)); }
         if (o.type === 'plane') for (const p of SG.Renderer.planeCorners(o.v, o.style.size)) add(p);
       }
+    }
+    /** 根据场景内容调整视野 */
+    fit(rect) {
+      this.figs.settle();
+      this.S.recompute();
+      let min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+      const add = (p, r) => { r = r || 0; for (let i = 0; i < 3; i++) { min[i] = Math.min(min[i], p[i] - r); max[i] = Math.max(max[i], p[i] + r); } };
+      this.eachExtent(this.S.objects, add);
       if (!isFinite(min[0])) { min = [-2, -2, 0]; max = [2, 2, 2]; }
       if (rect) { // 放进屏幕上指定的区域
         const W = this.canvas.clientWidth, H = this.canvas.clientHeight;

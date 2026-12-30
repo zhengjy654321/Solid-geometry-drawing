@@ -125,9 +125,9 @@
   function objText(app, o) {
     const S = app.S;
     if (!o) return '';
-    if (o.type === 'mark' && o.def.kind === 'text') return SG.TextVars.render(S, o.def.text);
+    if (o.type === 'mark' && o.def.kind === 'text') return S.withScope(S.figOf(o.id), () => SG.TextVars.render(S, o.def.text));
     if (o.type === 'measure') { const f = SG.Measure.format(o.v); return S.displayName(o) + ' = ' + (o.v && o.v.unit !== 'angle' && f.exact ? f.exact : f.main) + (o.v && o.v.unit === 'angle' && f.exact ? '（' + f.exact + '）' : ''); }
-    if (o.type === 'point' && o.v) return o.name + '(' + o.v.map((v) => SG.TextVars.fmtNum(v)).join(', ') + ')';
+    if (o.type === 'point' && o.v) return o.name + '(' + S.localPt(o).map((v) => SG.TextVars.fmtNum(v)).join(', ') + ')';
     if (SG.LINE_TYPES.has(o.type) && o.v) return S.displayName(o) + ' = ' + SG.TextVars.fmtNum(SG.V.dist(o.v.a, o.v.b));
     return S.displayName(o);
   }

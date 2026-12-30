@@ -174,7 +174,8 @@
   }
 
   /** 把场景转为发送给 AI 的精简 JSON */
-  function describeScene(app) {
+  function describeScene(app) { return app.figs && app.figs.multi ? app.figs.local((f) => describe(app, f)) : describe(app); }
+  function describe(app, fig) {
     const S = app.S;
     S.recompute();
     const r = (x) => Math.round(x * 1e6) / 1e6;
@@ -185,7 +186,7 @@
       points: [], segments: [], lines: [], rays: [], polygons: [], planes: [], solids: [], spheres: [], circles: [], folds: [], measures: [],
     };
     for (const o of S.objects) {
-      if (o.err) continue;
+      if (o.err || (fig && S.figOf(o.id) !== fig.id)) continue; // 并排多个图形时只描述当前这个
       const desc = SG.Panels ? SG.Panels.describeDef(S, o.def) : o.def.kind;
       switch (o.type) {
         case 'point': out.points.push({ name: o.name, coord: pv(o.v), def: desc, hidden: o.hidden || undefined }); break;
@@ -280,9 +281,23 @@
   function execute(app, commands) {
     if (!Array.isArray(commands)) throw new Error('commands 不是数组');
     const snap = app.snapshot();
+    let res;
+    try {
+      res = app.figs && app.figs.multi ? app.figs.local(() => runAll(app, commands)) : runAll(app, commands);
+    } catch (e) {
+      app.restore(snap);
+      app.afterChange();
+      throw e;
+    }
+    app.pushUndo(snap);
+    app.afterChange();
+    return res;
+  }
+  /** 依次执行指令；出错时抛出，由调用者用快照恢复 */
+  function runAll(app, commands) {
     const log = [];
     const created = [];
-    try {
+    {
       commands.forEach((c, i) => {
         const cmd = normalizeCommand(c);
         try {
@@ -298,15 +313,9 @@
           throw err;
         }
       });
-    } catch (e) {
-      app.restore(snap);
-      app.afterChange();
-      throw e;
     }
-    app.pushUndo(snap);
-    app.afterChange();
     return { log, created };
   }
 
-  SG.AIPrompt = { SYSTEM_PROMPT, CONTROLS_PROMPT, CHAT_PROMPT, problemContext, describeScene, buildUserMessage, parseReply, execute, normalizeCommand };
+  SG.AIPrompt = { SYSTEM_PROMPT, CONTROLS_PROMPT, CHAT_PROMPT, problemContext, describeScene, buildUserMessage, parseReply, execute, runAll, normalizeCommand };
 })(globalThis.SG = globalThis.SG || {});

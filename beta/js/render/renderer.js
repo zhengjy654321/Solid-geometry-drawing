@@ -185,7 +185,7 @@
       const nF = V.dot(pl.n, F);
       if (Math.abs(nF) < 1e-9) return;
       const poly2 = pts.map(P2);
-      occ.push({ n: pl.n, d: pl.d, nF, poly2, bb: bboxOf(poly2), owner });
+      occ.push({ fig: S.figOf(owner), n: pl.n, d: pl.d, nF, poly2, bb: bboxOf(poly2), owner });
     };
     const curvedCache = new Map();
     for (const o of vis) {
@@ -201,11 +201,13 @@
 
     function hiddenIntervals(A, B, it) {
       const out = [];
+      const mf = S.figs.length > 0, fig = mf && S.figOf(it.id || it.ignore); // 不同图形之间互不遮挡
       const sA = P2(A), sB = P2(B);
       const bx0 = Math.min(sA[0], sB[0]), bx1 = Math.max(sA[0], sB[0]), by0 = Math.min(sA[1], sB[1]), by1 = Math.max(sA[1], sB[1]);
       if (it.occl !== false) {
         for (const oc of occ) {
           if (it.ignore && it.ignore === oc.owner) continue;
+          if (mf && fig && oc.fig && oc.fig !== fig) continue;
           if (oc.bb[0] > bx1 || oc.bb[2] < bx0 || oc.bb[1] > by1 || oc.bb[3] < by0) continue;
           const la = (oc.d - V.dot(oc.n, A)) / oc.nF, lb = (oc.d - V.dot(oc.n, B)) / oc.nF;
           if (la <= EPS && lb <= EPS) continue;
@@ -230,6 +232,7 @@
       }
       for (const so of occSpheres) {
         if (it.ignore === so.id) continue;
+        if (mf && fig && S.figOf(so.id) !== fig) continue;
         const c = so.v.c, r = so.v.r;
         const hid = (t) => {
           const q = V.sub(V.lerp(A, B, t), c);
@@ -308,20 +311,24 @@
     const gridStep = view.gridStep || 1;
     const gridN = view.gridExtent || 5;
     const gridLine = (a, b, color, w) => dl.bg.push({ k: 'path', pts: [P2(a), P2(b)], color, width: w || 1, dash: null });
+    // 多个图形时，坐标轴、底面网格以当前图形的原点为准
+    const W0 = view.origin;
+    const P0 = W0 ? (p) => P2(V.add(p, W0)) : P2;
+    const grid0 = W0 ? (a, b, c, w) => gridLine(V.add(a, W0), V.add(b, W0), c, w) : gridLine;
     if (view.ground) {
       for (let i = -gridN; i <= gridN; i++) {
         const t = i * gridStep, m = gridN * gridStep;
-        gridLine([t, -m, 0], [t, m, 0], i === 0 ? '#c9d3df' : '#e4e9ef');
-        gridLine([-m, t, 0], [m, t, 0], i === 0 ? '#c9d3df' : '#e4e9ef');
+        grid0([t, -m, 0], [t, m, 0], i === 0 ? '#c9d3df' : '#e4e9ef');
+        grid0([-m, t, 0], [m, t, 0], i === 0 ? '#c9d3df' : '#e4e9ef');
       }
     }
     if (view.grid3d) {
       const m = gridN * gridStep;
       for (let i = 0; i <= gridN; i++) {
         const t = i * gridStep;
-        gridLine([t, 0, 0], [t, m, 0], '#e1e6ec'); gridLine([0, t, 0], [m, t, 0], '#e1e6ec');
-        gridLine([0, t, 0], [0, t, m], '#e1e6ec'); gridLine([0, 0, t], [0, m, t], '#e1e6ec');
-        gridLine([t, 0, 0], [t, 0, m], '#e1e6ec'); gridLine([0, 0, t], [m, 0, t], '#e1e6ec');
+        grid0([t, 0, 0], [t, m, 0], '#e1e6ec'); grid0([0, t, 0], [m, t, 0], '#e1e6ec');
+        grid0([0, t, 0], [0, t, m], '#e1e6ec'); grid0([0, 0, t], [0, m, t], '#e1e6ec');
+        grid0([t, 0, 0], [t, 0, m], '#e1e6ec'); grid0([0, 0, t], [m, 0, t], '#e1e6ec');
       }
     }
     if (view.workPlane && !exp) {
@@ -343,7 +350,7 @@
       const L = Math.max(gridN * gridStep * 0.8, Math.ceil(ext) + 1);
       const axes = [['x', [1, 0, 0], '#c0392b'], ['y', [0, 1, 0], '#27ae60'], ['z', [0, 0, 1], '#2c6fbb']];
       for (const [name, dir, col] of axes) {
-        const a = P2(V.scale(dir, -0.15 * L)), b = P2(V.scale(dir, L));
+        const a = P0(V.scale(dir, -0.15 * L)), b = P0(V.scale(dir, L));
         dl.bg.push({ k: 'path', pts: [a, b], color: col, width: 1.3, dash: null });
         const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
         const ux = dx / l, uy = dy / l;
@@ -351,13 +358,13 @@
         dl.labels.push({ k: 'text', x: b[0] + ux * 12, y: b[1] + uy * 12, parts: [{ t: name }], size: 15, color: col, italic: true, align: 'center' });
         if (view.axisNumbers) {
           for (let i = 1; i <= Math.floor(L / gridStep); i++) {
-            const p = P2(V.scale(dir, i * gridStep));
+            const p = P0(V.scale(dir, i * gridStep));
             dl.bg.push({ k: 'path', pts: [[p[0] - uy * 3, p[1] + ux * 3], [p[0] + uy * 3, p[1] - ux * 3]], color: col, width: 1, dash: null });
             dl.labels.push({ k: 'text', x: p[0] - uy * 10 + 2, y: p[1] + ux * 10, parts: [{ t: SG.Exact.fmtNum(i * gridStep, 2) }], size: 10, color: col, align: 'center' });
           }
         }
       }
-      const o2 = P2([0, 0, 0]);
+      const o2 = P0([0, 0, 0]);
       dl.labels.push({ k: 'text', x: o2[0] - 10, y: o2[1] + 10, parts: [{ t: 'O' }], size: 13, color: '#666', italic: true, align: 'center' });
     }
 
@@ -483,7 +490,7 @@
       if (o.def.kind === 'text') {
         const p = P2(o.v.p);
         const off = o.style.labelOffset || [6, -10];
-        const txt = SG.TextVars ? SG.TextVars.render(S, o.def.text) : o.def.text;
+        const txt = SG.TextVars ? S.withScope(S.figOf(o.id), () => SG.TextVars.render(S, o.def.text)) : o.def.text;
         dl.labels.push({ k: 'text', x: p[0] + off[0], y: p[1] + off[1], parts: parseText(txt), size: o.style.fontSize || (view.fontSize || 17) - 2, color: st.color, align: 'left', id: o.id, label: true, bg: o.style.bg ? 'rgba(255,255,255,0.8)' : null });
         continue;
       }
@@ -530,7 +537,7 @@
       dl.hits.points.push({ id: o.id, x: p[0], y: p[1] });
       if (o.style.label || view.coords) {
         let text = o.style.label ? o.name || '' : '';
-        if (view.coords) text += '(' + o.v.map((x) => SG.Exact.recognize(x, { pi: false }) || SG.Exact.fmtNum(x, 2)).join(', ') + ')';
+        if (view.coords) text += '(' + S.localPt(o).map((x) => SG.Exact.recognize(x, { pi: false }) || SG.Exact.fmtNum(x, 2)).join(', ') + ')';
         let dx, dy;
         if (o.style.labelOffset) [dx, dy] = o.style.labelOffset;
         else {

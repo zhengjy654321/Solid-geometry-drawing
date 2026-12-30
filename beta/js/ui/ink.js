@@ -119,7 +119,7 @@
     /** 执行 fn（会改变视野的缩放、中心），固定在屏幕上的字迹保持原来的位置和大小 */
     keepScreen(fn) {
       this.settle();
-      const cam = this.cam, k0 = cam.scale, o0 = [cam.cx, cam.cy];
+      const cam = this.cam, k0 = cam.scale, o0 = [cam.cx, cam.cy], figs = this.app.figs, fc = figs.centers();
       this.version();
       this.epochs[this.epoch].cam = cam.toJSON();
       fn();
@@ -128,6 +128,7 @@
       const r5 = (x) => Math.round(x * 1e5) / 1e5;
       this.strokes = this.strokes.map((s) => (s.a ? s : Object.assign({}, s, { w: r5(s.w * r), pts: s.pts.map((p) => [r5(p[0] * r + dx), r5(p[1] * r + dy)].concat(p.slice(2))) })));
       this.target = cam.target;
+      figs.keep(fc); // 其他图形的中心也留在原处
     }
     toJSON() { return { target: this.target, strokes: this.strokes }; }
     load(j) {
@@ -180,6 +181,7 @@
     }
     /** 视野中心改变、所挂对象被删除时的处理 */
     settle() {
+      this.app.figs.settle();
       const cam = this.cam, t0 = this.target, t1 = cam.target;
       if (t0 !== t1) {
         const d = V.sub(t0, t1), dx = V.dot(cam.a1, d), dy = -V.dot(cam.a2, d);
@@ -344,7 +346,7 @@
       if (!keep) this.sel.clear();
       if (on) {
         if (this.ui.toolId !== 'select') this.ui.setTool('select'); // 先换工具再打开，避免被上面的监听关掉
-        if (this.hand) this.o.tool = 'pen';
+        if (this.hand || this.o.tool === 'pan') this.o.tool = 'pen';
       }
       this.on = on;
       if (on) {
@@ -379,6 +381,7 @@
       const bar = this.bar, o = this.o;
       bar.classList.toggle('hidden', !this.on);
       this.cv.classList.toggle('on', this.on && !this.hand);
+      this.cv.classList.toggle('pan', this.o.tool === 'pan');
       document.body.classList.toggle('pen-on', this.on);
       document.body.classList.toggle('pen-hand', this.on && this.hand);
       if (!this.on) return;
@@ -387,6 +390,7 @@
       const sep = () => h('i', { class: 'sep' });
       const row1 = h('div', { class: 'pr' },
         B('✋ 选择', this.hand, () => this.set('tool', 'hand'), '不写字：直接旋转图形、选择对象、拖动点（快捷键 V）'),
+        B('✥ 移动', o.tool === 'pan', () => this.set('tool', 'pan'), '单指拖动整个画面：图形和字迹一起走，讲完一题往上推一推，腾出地方（快捷键 M）'),
         B('✎ 笔', o.tool === 'pen', () => this.set('tool', 'pen'), '书写（快捷键 B）'),
         B('✦ AI 笔', o.tool === 'ai', () => this.set('tool', 'ai'), '写下作图要求或抄一道题，点"合成图形"让 AI 画出来（快捷键 A）'),
         B('荧光笔', o.tool === 'hl', () => this.set('tool', 'hl'), '半透明，用来圈重点'),
@@ -406,6 +410,8 @@
       } else if (o.tool === 'erase') {
         add([['stroke', '整笔擦'], ['part', '局部擦'], ['lasso', '圈选擦']].map(([k, l]) => B(l, o.erase === k, () => this.set('erase', k))));
         if (o.erase === 'part') add(sep(), ['小', '中', '大'].map((l, i) => B(l, o.size === i, () => this.set('size', i))));
+      } else if (o.tool === 'pan') {
+        add(h('span', { class: 'tip' }, '拖动画面，图形和字迹一起移动'));
       } else if (o.tool === 'lasso') {
         const sel = this.strokes.filter((s) => this.sel.has(s.id));
         if (!sel.length) add(h('span', { class: 'tip' }, '圈住要选的笔记，或直接点一条笔记'));
@@ -487,7 +493,8 @@
     down(x, y, e) {
       const o = this.o, k = this.cam.scale;
       this.t0 = Date.now();
-      if (o.tool === 'erase') {
+      if (o.tool === 'pan') this.g = { kind: 'pan', x, y };
+      else if (o.tool === 'erase') {
         this.g = o.erase === 'lasso' ? { kind: 'lassoErase', lasso: [[x, y]] } : { kind: 'erase', b: this.begin(), p: [x, y] };
         if (this.g.kind === 'erase') this.eraseAt([x, y], [x, y]);
       } else if (o.tool === 'lasso') {
@@ -516,6 +523,7 @@
     }
     move(x, y, e) {
       const g = this.g;
+      if (g.kind === 'pan') { this.cam.panX += x - g.x; this.cam.panY += y - g.y; g.x = x; g.y = y; this.app.render(); return; }
       if (g.kind === 'write') this.addPt(x, y, e);
       else if (g.kind === 'erase') { this.eraseAt(g.p, [x, y]); g.p = [x, y]; }
       else if (g.lasso) { const l = g.lasso[g.lasso.length - 1]; if (Math.hypot(x - l[0], y - l[1]) > 2) g.lasso.push([x, y]); }
@@ -526,7 +534,8 @@
       const g = this.g;
       this.g = null;
       if (!g) return;
-      if (g.kind === 'write') this.finishStroke(g.s);
+      if (g.kind === 'pan') this.app.autosave();
+      else if (g.kind === 'write') this.finishStroke(g.s);
       else if (g.kind === 'erase' || g.kind === 'move') this.commit(g.b);
       else if (g.kind === 'lassoErase') { const ids = new Set(this.inside(g.lasso).map((s) => s.id)); if (ids.size) this.edit(() => { this.strokes = this.strokes.filter((s) => !ids.has(s.id)); }); }
       else if (g.kind === 'lasso') {
@@ -579,7 +588,7 @@
           if (this.g && this.pid !== e.pointerId && !this.touches.has(this.pid)) return; // 正在用笔书写：忽略手掌
           this.touches.set(e.pointerId, [x, y]);
           if (this.touches.size === 2) { this.cancel(); this.pinch = pinchState(); this.schedule(); return; }
-          if (this.touches.size > 2 || (this.penSeen && !this.o.finger)) return;
+          if (this.touches.size > 2 || (this.penSeen && !this.o.finger && this.o.tool !== 'pan')) return;
         } else if (e.button === 1 || e.button === 2) { this.rot = { x, y, pan: e.button === 1 || e.shiftKey }; return; }
         if (this.g) return;
         this.touches.forEach((v, id) => { if (id !== e.pointerId) this.touches.delete(id); });
@@ -632,6 +641,7 @@
         else if (!this.on) return;
         else if (plain && k === 'v') this.set('tool', 'hand');
         else if (plain && k === 'a') this.set('tool', 'ai');
+        else if (plain && k === 'm') this.set('tool', 'pan');
         else if (this.hand) { // 其余按键交给图形；没有选中对象时 Esc 退出画笔
           if (e.key !== 'Escape' || this.app.sel.length || this.ui.menu) return;
           this.setOn(false);
@@ -663,5 +673,6 @@
   SG.Tools.ICONS.pen = '<path d="M4 20l1-5L16 4l4 4L9 19z M14 6l4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>';
   SG.Tools.CATS.push({ id: 'pen', label: '画笔', tools: ['pen'] });
 
+  Ink.unionAll = (bs) => bs.reduce(union);
   SG.Ink = Ink;
 })(globalThis.SG = globalThis.SG || {});

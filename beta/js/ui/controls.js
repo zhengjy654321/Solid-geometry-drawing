@@ -299,6 +299,7 @@
 
   /** 添加 AI 设计的控件；返回 { n 个数, pins 上屏个数 }，没有可用的则返回 null */
   function addAI(app, ctls) {
+    if (app.figs.multi) ctls = app.S.withScope(app.figs.cur().id, () => app.figs.bindIds(ctls));
     const list = normalizeAI(ctls);
     if (!list.length) return null;
     const pins = list.filter((x) => x.pin).map((x) => x.id);
