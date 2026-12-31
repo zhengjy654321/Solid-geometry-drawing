@@ -55,14 +55,14 @@
 ## 变化的量（没有动点，但题目求最值、范围，或给了某个量的范围）
 **不能只画取最值那一刻的静态图**，要让图形能拖动，在 panel.params 里给出滑动条的参数和范围，在 extrema 里列出目标量。做法：
 - 只有一个量在变、其余都不变（如只有高在变）：直接用立体自己的参数，{"id":"P1","target":"立体名称","key":"h","min":1,"max":3,"label":"高 h"}。
-- 几个量联动（如 R、r 一起变，圆锥的高变了底面半径也跟着变）：立体模板的各个参数是互相独立的，拖一个别的不会跟着变，**不要用模板**。先在轴截面里找一个能带动全局的点作动点（如切点、圆周上的点），其余的点用 foot、intersection 等由它作出，最后用 revolve 把轴截面转成旋转体，或用 polygon / extrude / hull 连成多面体。
-  · 变的是角度：用 fixedLenPoint（"mode":"plane"，在轴截面内绕定点转动，参数 th 就是转过的角度）。
-  · 变的是长度：在一条辅助线段上用 pointOnLine（"locked":false），由 t 换算长度。
-  · 直线与球（圆）相切：以切点 T 为动点（到球心的距离等于半径），过 T 作垂直于"球心–T"的平面（plane 的 perpToLine），它与其他直线的交点就是切线上的点。
-- 范围要按题目给的条件换算成动点参数的范围，并在两端各代入一次核对。辅助的点、平面用 style 设 "hidden":true。
-例 1：四个半径为 √2−1 的球两两相切，放入圆台，上面两个球与上底面和侧面相切，下面两个与下底面相切，母线与底面夹角的正切值范围为 [3/4,4/3]，求下底半径 R 的最小值。变的是母线倾角，切点 T 带动 R、r：
-{"commands":[{"op":"point","name":"O","coord":[0,0,0]},{"op":"point","name":"O1","coord":[0,0,1.4142135624]},{"op":"point","name":"C1","coord":[0.4142135624,0,1]},{"op":"point","name":"C2","coord":[-0.4142135624,0,1]},{"op":"point","name":"C3","coord":[0,0.4142135624,0.4142135624]},{"op":"point","name":"C4","coord":[0,-0.4142135624,0.4142135624]},{"op":"sphere","center":"C1","radius":0.4142135624},{"op":"sphere","center":"C2","radius":0.4142135624},{"op":"sphere","center":"C3","radius":0.4142135624},{"op":"sphere","center":"C4","radius":0.4142135624},{"op":"point","name":"X","coord":[3,0,0]},{"op":"point","name":"Y","coord":[3,0,1.4142135624]},{"op":"fixedLenPoint","name":"T","anchor":"C1","len":0.4142135624,"mode":"plane","plane":["O","X","O1"],"th":45},{"op":"plane","name":"μ","mode":"perpToLine","point":"T","line":["C1","T"]},{"op":"intersection","name":"B","line":["O","X"],"plane":"μ"},{"op":"intersection","name":"D","line":["O1","Y"],"plane":"μ"},{"op":"revolve","points":["O","B","D","O1"],"axis":["O","O1"],"name":"圆台"},{"op":"segment","a":"O","b":"O1"},{"op":"segment","a":"O","b":"B"},{"op":"segment","a":"O1","b":"D"},{"op":"segment","a":"B","b":"D"},{"op":"segment","a":"C1","b":"T"},{"op":"rightAngle","points":["C1","T","B"]},{"op":"segment","a":"C1","b":"C2"},{"op":"segment","a":"C3","b":"C4"},{"op":"style","targets":["X","Y","μ"],"hidden":true}],"panel":{"title":"四球与圆台","params":[{"id":"P1","target":"T","key":"th","min":36.8698976458,"max":53.1301023542,"label":"侧面与球的切点位置（带动母线倾角）"}],"buttons":[{"label":"演示母线转动","desc":"倾角来回变化，球始终贴着侧面","actions":[{"do":"play","param":"P1","from":36.8698976458,"to":53.1301023542,"seconds":4,"loop":true}]},{"label":"跳到 R 最小","desc":"tanθ=4/3 时","actions":[{"do":"extremum","index":0}]}],"extrema":[{"label":"R 的最小值","type":"min","params":["P1"],"target":{"op":"sum","terms":[{"coef":1,"measure":{"type":"length","items":["O","B"]}}]},"ai":{"value":"(9√2-6)/4","valueNum":1.6819805153,"at":[36.8698976458],"atDesc":"tanθ=4/3，母线最陡时"}}],"answers":[]}}
-例 2（联动，关键几步）：半径为 2 的球 O 内接圆锥，求体积最大值。顶点 A 固定，底面圆周上的点 P 在大圆上动，H 为 P 到轴的垂足：
+- 几个量联动时，有两种办法：
+  · **参数**（op param）：设带动全局的量（如 θ、x）为参数，其余尺寸写成含它的算式，立体照常用 solid 模板。变的是角度、长度，或条件是关系式（a+b+c=6、体积固定）时用它。必须同时给出 "checks"。panel.params 里写 {"id":"P1","target":"θ","key":"val","min":…,"max":…}。
+  · **作图**：某个点动起来就能带动全图时（如圆周上的点、球面上的点），以它为动点，其余的点用 foot、intersection 等作出，再用 revolve 把轴截面转成旋转体。不要给模板的各个尺寸分别做滑动条，它们互相独立，不会联动。
+- extrema 的目标量也可以直接是参数或算出来的量：{"coef":1,"param":"R"}。
+- 范围要按题目给的条件换算好，并在两端各代入一次核对。辅助的点、平面用 style 设 "hidden":true。
+例 1：四个半径为 √2−1 的球两两相切，放入圆台，上面两个球与上底面和侧面相切，下面两个与下底面相切，母线与底面夹角的正切值范围为 [3/4,4/3]，求下底半径 R 的最小值。变的是母线倾角 θ，R、r 写成含 θ 的算式：
+{"commands":[{"op":"param","name":"θ","value":45,"min":"atan(3/4)","max":"atan(4/3)","unit":"°","label":"母线与底面的夹角"},{"op":"param","name":"a","expr":"sqrt(2)-1","label":"球的半径"},{"op":"param","name":"h","expr":"a*(2+sqrt(2))","label":"圆台的高"},{"op":"param","name":"R","expr":"a+(h-a)/tan(θ)+a/sin(θ)","label":"下底半径"},{"op":"param","name":"r","expr":"R-h/tan(θ)","label":"上底半径"},{"op":"solid","shape":"coneFrustum","r1":"R","r2":"r","h":"h","names":["O","O1"]},{"op":"point","name":"C1","coord":["a",0,"h-a"]},{"op":"point","name":"C2","coord":["-a",0,"h-a"]},{"op":"point","name":"C3","coord":[0,"a","a"]},{"op":"point","name":"C4","coord":[0,"-a","a"]},{"op":"sphere","center":"C1","radius":"a"},{"op":"sphere","center":"C2","radius":"a"},{"op":"sphere","center":"C3","radius":"a"},{"op":"sphere","center":"C4","radius":"a"},{"op":"point","name":"B","coord":["R",0,0]},{"op":"point","name":"D","coord":["r",0,"h"]},{"op":"segment","a":"B","b":"D"},{"op":"foot","name":"T","point":"C1","line":"BD"},{"op":"segment","a":"C1","b":"T"},{"op":"rightAngle","points":["C1","T","B"]},{"op":"segment","a":"O","b":"O1"},{"op":"segment","a":"O","b":"B"},{"op":"segment","a":"O1","b":"D"},{"op":"segment","a":"C1","b":"C2"},{"op":"segment","a":"C3","b":"C4"},{"op":"segment","a":"C1","b":"C3"}],"checks":[{"what":"球 C1 与侧面相切","measure":{"type":"distPointLine","items":["C1","BD"]},"equals":"a"},{"what":"球 C1 与 C3 相切","measure":{"type":"length","items":["C1","C3"]},"equals":"2a"},{"what":"球 C1 与 C2 相切","measure":{"type":"length","items":["C1","C2"]},"equals":"2a"}],"panel":{"title":"四球与圆台","params":[{"id":"P1","target":"θ","key":"val","min":36.8698976458,"max":53.1301023542,"label":"母线与底面的夹角 θ"}],"buttons":[{"label":"演示母线转动","desc":"倾角来回变化，球始终贴着侧面","actions":[{"do":"play","param":"P1","from":36.8698976458,"to":53.1301023542,"seconds":4,"loop":true}]},{"label":"跳到 R 最小","desc":"tanθ=4/3 时","actions":[{"do":"extremum","index":0}]}],"extrema":[{"label":"R 的最小值","type":"min","params":["P1"],"target":{"op":"sum","terms":[{"coef":1,"param":"R"}]},"ai":{"value":"(9√2-6)/4","valueNum":1.6819805153,"at":[53.1301023542],"atDesc":"tanθ=4/3，母线最陡时"}}],"answers":[]}}
+例 2（一个动点带动全图，关键几步）：半径为 2 的球 O 内接圆锥，求体积最大值。顶点 A 固定，底面圆周上的点 P 在大圆上动，H 为 P 到轴的垂足：
 [{"op":"point","name":"O","coord":[0,0,0]},{"op":"point","name":"A","coord":[0,0,2]},{"op":"point","name":"X","coord":[2,0,0]},{"op":"sphere","center":"O","radius":2},{"op":"fixedLenPoint","name":"P","anchor":"O","len":2,"mode":"plane","plane":["O","X","A"],"th":-20},{"op":"foot","name":"H","point":"P","line":["O","A"]},{"op":"revolve","points":["A","H","P"],"axis":["A","O"],"name":"圆锥"}]，params 用 {"target":"P","key":"th","min":-85,"max":85}；体积用乘积表示：{"op":"product","terms":[{"coef":1.0471975512,"measure":{"type":"length","items":["P","H"]}},{"coef":1,"measure":{"type":"length","items":["P","H"]}},{"coef":1,"measure":{"type":"length","items":["A","H"]}}]}。
 
 ## 输出格式
@@ -138,6 +138,7 @@
   function resolveParam(app, prm) {
     const S = app.S;
     let o = S.get(prm.target);
+    if (SG.Params && (!o || prm.key == null || ['val', 'value'].includes(prm.key))) o = SG.Params.find(S, prm.target) || o;
     if (o && o.type === 'point' && o.def.kind === 'solidVertex') o = S.map.get(o.def.solid) || o; // 用顶点名代表立体
     if (!o) throw new Error('找不到动点 "' + prm.target + '"');
     const ps = S.params(o);
@@ -170,7 +171,7 @@
   }
 
   /** 参数能不能用来演示：动点，或立体、曲面自己的参数 */
-  function canMove(o) { const k = SG.Kinds[o.def.kind]; return !!(k && k.draggable) || o.type === 'solid' || o.type === 'surface' || o.type === 'curve' || o.type === 'fold'; }
+  function canMove(o) { const k = SG.Kinds[o.def.kind]; return !!(k && k.draggable) || o.type === 'solid' || o.type === 'surface' || o.type === 'curve' || o.type === 'fold' || (o.type === 'param' && !o.def.expr); }
 
   /** 题目是不是"动态"的：有动点、有变化的量，或求最值、范围。info 为题目信息，也可以直接给题目文字 */
   function needsMotion(info) {
@@ -187,7 +188,7 @@
    */
   function motionProblem(app, info, panel) {
     if (!needsMotion(info)) return '';
-    const S = app.S, ps = (panel && panel.params) || [], how = '请按"动点要求""变化的量"两节重新画：找出是什么在变，让它由一个动点带动，其余的点用构造指令作出（联动时不要用立体模板，用 revolve 等），并在 panel.params 中给出参数和范围。';
+    const S = app.S, ps = (panel && panel.params) || [], how = '请按"动点要求""变化的量"两节重新画：找出是什么在变，让它由一个动点带动，或设成参数（op param）并把其余尺寸写成含它的算式，在 panel.params 中给出参数和范围。';
     const ok = ps.filter((prm) => { try { const r = resolveParam(app, prm); return canMove(r.o) && r.max - r.min > 1e-9; } catch (e) { return false; } });
     if (!ok.length) return '这道题里有变化的量（题目有动点、求最值或给了范围），但你画成了静态图，没有任何可以拖动的参数。' + how;
     if (!wantsExtremum(info)) return '';
@@ -210,12 +211,18 @@
     }
     return '';
   }
+  /** 图里能拖的参数没有列进面板时补上 */
+  function addParams(app, panel) {
+    panel.params = Array.isArray(panel.params) ? panel.params : [];
+    for (const o of SG.Params.all(app.S)) if (!o.def.expr && !panel.params.some((p) => String(p.target).replace(/_/g, '') === o.name.replace(/_/g, ''))) panel.params.push({ id: 'param_' + o.name, target: o.name, key: 'val', min: o.def.min, max: o.def.max, label: o.def.label || o.name });
+    return panel;
+  }
   /** 手写、AI 面板里新画题目时：控件中有没有能带动图形的滑动条或演示按钮 */
   function motionByControls(app, text, ctls) {
     if (!needsMotion(text)) return '';
     const ok = (x) => { try { const r = resolveParam(app, x); return canMove(r.o) && r.max - r.min > 1e-9; } catch (e) { return false; } };
-    const good = (ctls || []).some((c) => c && ((c.type === 'slider' && ok(c)) || (c.actions || []).some((a) => a && a.do === 'play' && ok(a))));
-    return good ? '' : '这道题里有变化的量（有动点、求最值或给了范围），但你画成了静态图，没有能拖动的滑动条。请按"新画一道题的图时"第 5 条重新画：让变化的量由一个动点带动，其余的点用构造指令作出，并在 controls 中给出滑动条（"pin":true）和范围。';
+    const good = SG.Params.loose(app.S, []).length || (ctls || []).some((c) => c && ((c.type === 'slider' && ok(c)) || (c.actions || []).some((a) => a && a.do === 'play' && ok(a))));
+    return good ? '' : '这道题里有变化的量（有动点、求最值或给了范围），但你画成了静态图，没有能拖动的滑动条。请按"新画一道题的图时"第 5 条重新画：让变化的量由一个动点带动，或设成参数（op param）并把其余尺寸写成算式，并在 controls 中给出滑动条（"pin":true）和范围。';
   }
 
   // ================================================================ 目标量
@@ -224,10 +231,11 @@
   function compileTarget(app, target) {
     if (!target) throw new Error('缺少目标量');
     const t = target.terms ? target : { op: 'sum', terms: [{ coef: 1, measure: target.measure || target }] };
-    const defs = t.terms.map((term) => ({ coef: term.coef == null ? 1 : +term.coef, def: app.C.measureDef(SG.AIPrompt.normalizeCommand(term.measure)), angle: ANGLE_TYPES.has(term.measure.type) }));
+    const defs = t.terms.map((term) => (term.param || (term.measure && term.measure.type === 'param') ? { coef: term.coef == null ? 1 : +term.coef, param: SG.Params.find(app.S, term.param || term.measure.items[0]) || (() => { throw new Error('没有参数 ' + (term.param || term.measure.items[0])); })() } : { coef: term.coef == null ? 1 : +term.coef, def: app.C.measureDef(SG.AIPrompt.normalizeCommand(term.measure)), angle: ANGLE_TYPES.has(term.measure.type) }));
     const op = t.op || 'sum';
     return () => {
       const vals = defs.map((d) => {
+        if (d.param) return d.param.v ? d.param.v.value : NaN;
         let v = app.S.evalDef(d.def).value;
         if (d.angle) v = (v * 180) / Math.PI;
         return v;
@@ -435,5 +443,5 @@
     return [{ role: 'system', content: SG.AIPrompt.SYSTEM_PROMPT + BUILD_EXTRA + '\n\n# 七、检查任务\n' + CHECK_PROMPT }, { role: 'user', content: body }];
   }
 
-  SG.Problem = { needsMotion, motionProblem, motionByControls, RECOGNIZE_PROMPT, BUILD_EXTRA, CHECK_PROMPT, resolveParam, validatePanel, compileTarget, scanExtremum, compare, fitView, applyView, recognizeMessages, buildMessages, checkMessages, infoText, getP, setP };
+  SG.Problem = { addParams, needsMotion, motionProblem, motionByControls, RECOGNIZE_PROMPT, BUILD_EXTRA, CHECK_PROMPT, resolveParam, validatePanel, compileTarget, scanExtremum, compare, fitView, applyView, recognizeMessages, buildMessages, checkMessages, infoText, getP, setP };
 })(globalThis.SG = globalThis.SG || {});

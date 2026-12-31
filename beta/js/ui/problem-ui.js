@@ -321,7 +321,8 @@
           if (bad.length) throw new Error(bad.map((o) => S.displayName(o) + '：' + o.err).join('；'));
         } catch (e) { throw new Error('第 ' + (i + 1) + ' 条指令 ' + JSON.stringify(c) + ' 失败：' + e.message); }
       });
-      const fake = strict ? SG.AIPrompt.fakeSolid(app) || P.motionProblem(app, info, data.panel || {}) : '';
+      data.panel = P.addParams(app, data.panel || {});
+      const fake = strict ? SG.AIPrompt.fakeSolid(app) || P.motionProblem(app, info, data.panel) || SG.Params.verify(app, data.checks, info.text) : '';
       if (fake) throw new Error(fake);
       for (const o of S.objects) if (o.type === 'point' && !o.hidden) o.style.label = true;
     } catch (e) {
@@ -336,6 +337,8 @@
     const problem = { info: JSON.parse(JSON.stringify(info)), panel, message: data.message || '', thought: data.thought || '', createdAt: Date.now(), state: {} };
     problem.images = images;
     problem.warnings = P.validatePanel(app, panel);
+    const off = SG.Params.verify(app, data.checks, '');
+    if (off) problem.warnings.unshift('程序核对时发现图形有问题：' + off.replace(/。请检查参数的算式[^]*$/, '。'));
     if (P.motionProblem(app, info, panel)) problem.warnings.unshift('这道题里应该有东西在变，但这张图没有做成能动的。可以点右上角“修改重做”，在“变化的量”里写清楚什么在变、范围是多少。');
     if (useFig && info.figure && Object.keys(info.figure.points || {}).length >= 3) problem.figureView = P.fitView(app, info.figure.points, info.figure.aspect);
     S.recompute();

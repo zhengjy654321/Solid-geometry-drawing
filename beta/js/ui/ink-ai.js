@@ -199,7 +199,7 @@
           run.created = SG.AIPrompt.execute(app, cmds).created;
           app.undoStack.pop();
         }
-        const fake = strict && isNew ? SG.AIPrompt.fakeSolid(app, fig) || S.withScope(fig && fig.id, () => SG.Problem.motionByControls(app, data.read || '', ctls)) : '';
+        const fake = strict && isNew ? SG.AIPrompt.fakeSolid(app, fig) || S.withScope(fig && fig.id, () => SG.Problem.motionByControls(app, data.read || '', ctls) || SG.Params.verify(app, data.checks, data.read, fig && fig.id)) : '';
         if (fake) throw new Error(fake);
       } catch (e) {
         app.restore(snap);
@@ -227,6 +227,7 @@
         app.emit('work');
         app.emit('camera');
       }
+      for (const o of SG.Params.loose(S, ctls, fig && fig.id)) if (run.created.includes(o.id)) ctls.push({ type: 'slider', label: o.def.label || o.name, target: o.name, key: 'val', min: o.def.min, max: o.def.max, pin: true });
       if (ctls.length) run.ctls = SG.Controls.addAI(app, ctls);
       app.afterChange();
       // 新画的对象亮几秒

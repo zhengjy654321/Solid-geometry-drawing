@@ -147,7 +147,7 @@
     shortName(id) {
       const S = this.S, o = S.map.get(id);
       if (!o) return '';
-      const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '面', plane: '平面', circle: '圆', curve: '曲线', surface: '曲面', flat: '截面图', sphere: '球', solid: '立体', trace: '轨迹', mark: '标注', measure: '度量' }[o.type] || '';
+      const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '面', plane: '平面', circle: '圆', curve: '曲线', surface: '曲面', flat: '截面图', param: '参数', sphere: '球', solid: '立体', trace: '轨迹', mark: '标注', measure: '度量' }[o.type] || '';
       const pid = o.parent || (o.def && o.def.kind === 'solidVertex' ? o.def.solid : null);
       const par = pid && S.map.get(pid);
       return (typeName + ' ' + S.displayName(o)).trim() + (par ? '（' + S.displayName(par) + '）' : '');
@@ -723,7 +723,7 @@
       if (!o) return '';
       const S = this.S;
       const nm = S.displayName(o);
-      const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '面', plane: '平面', circle: '圆', curve: '曲线', surface: '曲面', flat: '截面图', sphere: '球', solid: '立体', trace: '轨迹', mark: '标注' }[o.type] || '';
+      const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '面', plane: '平面', circle: '圆', curve: '曲线', surface: '曲面', flat: '截面图', param: '参数', sphere: '球', solid: '立体', trace: '轨迹', mark: '标注' }[o.type] || '';
       let s = typeName + ' ' + nm;
       if (o.type === 'segment' && o.v) s += '，长 ' + SG.Exact.fmtNum(V.dist(o.v.a, o.v.b), 3);
       if (o.type === 'point' && o.v) s += ' (' + S.localPt(o).map((v) => SG.Exact.fmtNum(v, 2)).join(', ') + ')';
@@ -734,6 +734,7 @@
     // ------------------------------------------------------------ 拖动点
     canDrag(o) {
       if (!o || o.type !== 'point' || o.locked) return false;
+      if (o.exprs || (o.def.kind === 'solidVertex' && ((this.S.map.get(o.def.solid) || {}).exprs || {})['frame.o.0'])) return false; // 位置由参数的算式决定
       if (o.def.kind === 'solidVertex') {
         const so = this.S.map.get(o.def.solid);
         return so && so.def.kind === 'tpl' && !so.locked;

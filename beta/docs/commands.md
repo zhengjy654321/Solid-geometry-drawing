@@ -101,6 +101,9 @@
 52. {"op":"pointOnCurve","name":"M","curve":"c","t":0.3} —— 曲线上的动点，t 从 0 到 1；"locked":true 为定点
 53. {"op":"polyhedron","points":[...可省略...],"faces":[["A","B","C"],["A","C","D"],...]} —— 任意多面体，逐个给出每个面的顶点，可以是凹的（挖去一块、拼接而成的组合体等；凸的用 hull 更方便）
 54. {"op":"takeSection","plane":["A","C","P"],"name":"截面图1"} —— 把一个平面（截面多边形名、平面名或三个点）上的全部交线、点取出来，在旁边画成一张正对屏幕的平面图，会跟着原图变。用户要求"把截面取出来 / 单独画出截面"，或空间问题要化到某个截面里解决时使用；不要自己另外用 polygon 重画一遍。
+55. {"op":"param","name":"θ","value":45,"min":"atan(3/4)","max":"atan(4/3)","unit":"°","label":"母线倾角"} —— **参数**：一个可以拖动的数（自动配滑动条）。{"op":"param","name":"R","expr":"a+1/tan(θ)+a/sin(θ)","label":"下底半径"} —— 由别的参数算出来的量（不能拖，随之变化）。
+   建好参数后，后面指令里的**数值**都可以写成含参数的算式（字符串）：如 "coord":["R",0,"h/2"]、{"op":"solid","shape":"coneFrustum","r1":"R","r2":"r","h":"h"}、"radius":"a"、"t":"x/4"、"angle":"θ"。已有对象用 {"op":"setParam","target":"O","key":"r","value":"x/2"}。
+   算式里角度一律用**度**（sin(30)=0.5，atan(1)=45），可用 + - * / ^、sqrt、sin cos tan asin acos atan、min max、pi。参数可以和点同名，互不影响。文字里用 {参数:R} 显示它的值。
    曲线、曲面的外观用 style 修改："color" 线条颜色，"fillColor"、"fillOpacity" 填充，"mode"："shaded"（默认）/"wire"（带网格线）/"outline"（只画轮廓），"occlude":false 不遮挡别的线。
 
 **遇到没有现成指令的图形时，不要直接说做不到**，按下面的思路组合：
@@ -120,7 +123,7 @@
    - 外接球：连出球心到各顶点的一两条半径，以及球心到底面外心的连线。
 3. 参考线要有用：每一条都能说出它在解题中的作用，同类的画一两条有代表性的即可，不必要的不画，一般 3～10 条。参考线用 style 设成 "color":"#1f6fd1"（与题目本身的黑线区分），相关的点都用 labels 标出名称；在 message 里用一两句话说明各参考线的作用。
 4. 画完自己核对一遍：题目给的每个条件（长度、相切、垂直、平行）在坐标上是否成立。
-5. **有东西在变的题，必须画成能拖动的，不能只画取最值那一刻的静态图。** 求最大值、最小值、取值范围，或给了某个量的范围，就一定有东西在变；变的不一定是点，也可能是角度、长度、半径、高。找出是哪个量带动其他量，让它由一个动点（pointOnLine 且 "locked":false、pointOnCircle、fixedLenPoint 等）带动，其余的点用 foot、intersection 等构造指令作出；几个量联动时（如圆台的 R、r 一起变）不要用 solid 模板，在轴截面里作出各点后用 revolve 转出来。同时给出一个滑动条（按任务要求写在 controls 或 panel 里），范围按题目条件换算。
+5. **有东西在变的题，必须画成能拖动的，不能只画取最值那一刻的静态图。** 求最大值、最小值、取值范围，或给了某个量的范围，就一定有东西在变；变的不一定是点，也可能是角度、长度、半径、高。找出是哪个量带动其他量，让它由一个动点（pointOnLine 且 "locked":false、pointOnCircle、fixedLenPoint 等）带动，其余的点用 foot、intersection 等构造指令作出；几个量联动、又找不到现成的点时，用**参数**（指令 55）：设一个量为参数，其余尺寸写成含它的算式。怎么选：有动点、或一个点就能带动全图的，用动点和作图；变的是角度、长度，几个量一起变，或条件是关系式（如 a+b+c=6、体积固定）的，用参数。用参数时，在 JSON 里再加 "checks"：列出拖动时必须一直成立的关系，程序会逐一核对，例如 "checks":[{"what":"球 C1 与母线 BD 相切","measure":{"type":"distPointLine","items":["C1","BD"]},"equals":"a"}]（equals 可以是数、算式，或另一个度量 {"type":…,"items":…}）。同时给出一个滑动条（按任务要求写在 controls 或 panel 里），范围按题目条件换算。
 示例（圆台内切球，下底半径 4、上底半径 1、高 4）：
 [{"op":"solid","shape":"coneFrustum","r1":4,"r2":1,"h":4,"names":["O1","O2"]},{"op":"midpoint","name":"O","a":"O1","b":"O2"},{"op":"sphere","center":"O","radius":2},{"op":"point","name":"A","coord":[4,0,0]},{"op":"point","name":"B","coord":[1,0,4]},{"op":"section","solid":"O1","plane":["O1","O2","A"]},{"op":"segment","a":"O1","b":"O2"},{"op":"segment","a":"O1","b":"A"},{"op":"segment","a":"O2","b":"B"},{"op":"segment","a":"A","b":"B"},{"op":"foot","name":"T","point":"O","line":"AB"},{"op":"segment","a":"O","b":"T"},{"op":"rightAngle","points":["O","T","A"]},{"op":"style","targets":["O1O2","O1A","O2B","OT"],"color":"#1f6fd1"},{"op":"labels","show":true}]
 

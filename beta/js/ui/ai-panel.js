@@ -436,19 +436,22 @@
       catch (e) { it.parseErr = e.message; it.raw = content; return it; }
       it.text = data.message || '';
       it.thought = data.thought || '';
+      let made = [];
       const cmds = (it.cmds = Array.isArray(data.commands) ? data.commands : []);
       const ctls = (it.ctls = Array.isArray(data.controls) ? data.controls : []);
-      const empty = !app.S.objects.length;
+      const empty = !app.S.objects.some((o) => o.type !== 'param');
       if (cmds.length) {
         try {
           const r = SG.AIPrompt.execute(app, cmds, fig);
-          const bad = ask != null && empty ? SG.AIPrompt.fakeSolid(app) || SG.Problem.motionByControls(app, ask, ctls) : '';
+          made = r.created;
+          const bad = ask != null && empty ? SG.AIPrompt.fakeSolid(app) || SG.Problem.motionByControls(app, ask, ctls) || SG.Params.verify(app, data.checks, ask) : '';
           if (bad) { app.undo(true); app.redoStack = []; it.err = bad; it.auto = true; return it; }
           it.ok = '✓ 已执行 ' + cmds.length + ' 条指令，新建 ' + r.created.length + ' 个对象。（Ctrl+Z 可撤销）';
           const sel = r.created.filter((id) => { const o = app.S.map.get(id); return o && (o.type === 'point' || o.type === 'plane' || o.type === 'sphere'); });
           if (sel.length) app.select(sel);
         } catch (e) { it.err = e.message; return it; }
       }
+      for (const o of SG.Params.loose(app.S, ctls.concat(app.controls), fig)) if (made.includes(o.id)) ctls.push({ type: 'slider', label: o.def.label || o.name, target: o.name, key: 'val', min: o.def.min, max: o.def.max, pin: true }); // 新加的参数自动配上滑动条
       if (ctls.length) {
         const r = SG.Controls.addAI(app, ctls, fig);
         if (r) it.ctlOk = '✓ 已添加 ' + r.n + ' 个控件到"控制"分区' + (r.pins ? '，其中 ' + r.pins + ' 个已显示在画布左上角' : '') + '。';

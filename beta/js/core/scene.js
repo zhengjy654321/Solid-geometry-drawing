@@ -542,7 +542,8 @@
         this.scope = null;
         try { this.objects = all.filter((o) => { const f = this.figOf(o.id); return !f || f === s; }); const r = this.byName(name); if (r) return r; } finally { this.objects = all; this.scope = s; }
       }
-      for (const o of this.objects) if (o.name != null && String(o.name).replace(/_/g, '') === n) return o;
+      // 参数可以和点同名（如 R、a）：先找图形，找不到再找参数
+      for (const p of [false, true]) for (const o of this.objects) if ((o.type === 'param') === p && o.name != null && String(o.name).replace(/_/g, '') === n) return o;
       // 线段、多边形用顶点名查找，如 "AB"、"ABCD"
       for (const o of this.objects) {
         if (!o.name && (LINE_TYPES.has(o.type) || o.type === 'polygon' || o.type === 'sphere')) {
@@ -555,7 +556,7 @@
     nameUsed(name, except) {
       const n = String(name).replace(/_/g, '');
       if (this.reserved && this.reserved.has(n)) return true; // 其他图形用过的名称
-      return this.objects.some((o) => o !== except && o.name != null && String(o.name).replace(/_/g, '') === n && (!this.scope || [null, this.scope].includes(this.figOf(o.id))));
+      return this.objects.some((o) => o !== except && o.type !== 'param' && o.name != null && String(o.name).replace(/_/g, '') === n && (!this.scope || [null, this.scope].includes(this.figOf(o.id))));
     }
 
     autoName(type) {

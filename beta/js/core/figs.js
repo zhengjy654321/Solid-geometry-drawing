@@ -27,7 +27,7 @@
       default: return false;
     }
   }
-  const isRoot = (def) => def.kind === 'folded' ? isRoot(def.inner) : def.kind === 'free' || def.kind === 'tpl' || def.kind === 'planeAxis' || def.kind === 'flat' || ((def.kind === 'curveF' || def.kind === 'surfF') && !def.origin) || (def.kind === 'text' && !def.at && !def.line);
+  const isRoot = (def) => def.kind === 'folded' ? isRoot(def.inner) : def.kind === 'free' || def.kind === 'tpl' || def.kind === 'planeAxis' || def.kind === 'flat' || def.kind === 'param' || ((def.kind === 'curveF' || def.kind === 'surfF') && !def.origin) || (def.kind === 'text' && !def.at && !def.line);
 
   const P = SG.Scene.prototype;
   /** 对象属于哪个图形（没有分图形时为 null） */
@@ -354,8 +354,12 @@
         return false;
       };
       while (S.figs.length > 1 && join());
-      const used = new Set(S.objects.map((o) => S.figOf(o.id)));
-      if (S.figs.some((f) => !used.has(f.id))) S.figs = S.figs.filter((f) => used.has(f.id));
+      const used = new Set(S.objects.filter((o) => o.type !== 'param').map((o) => S.figOf(o.id)));
+      if (used.size && S.figs.some((f) => !used.has(f.id))) {
+        S.figs = S.figs.filter((f) => used.has(f.id));
+        for (const o of S.objects) if (o.type === 'param' && !S.fig(o.fig)) o.fig = (this.cur() || S.figs[0]).id; // 参数不算图形，图形没了就挪给当前的
+        S._figMemo = null;
+      }
       for (const f of S.figs) if (f.pivot && !S.map.has(f.pivot)) delete f.pivot;
       if (S.figs.length && !S.fig(this._a)) this.take();
       this.recenter();

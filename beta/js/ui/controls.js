@@ -248,7 +248,7 @@
       app.runners.controls = this.runner;
       app.on('controls', () => this.render());
       app.on('hud', () => this.render());
-      app.on('change', () => this.update());
+      app.on('change', () => { this.renderParams(); this.update(); });
       app.on('live', () => this.update());
       this.render();
     }
@@ -269,6 +269,8 @@
       this.widgets = [];
       pane.appendChild(h('div', { class: 'pp-head' }, h('b', null, '控制'), h('span', { style: { flex: 1 } }), h('button', { class: 'btn primary', onclick: () => this.add() }, '＋ 新建控件')));
       pane.appendChild(h('div', { class: 'note', style: { marginBottom: '8px' } }, '在这里放滑动条、按钮、开关和文字。可以自己新建，也可以在"AI 助手"（作图模式）中让 AI 设计，例如"做一个按钮演示 M 从 B 运动到 C"。点 📌 可以上屏到画布左上角。'));
+      this.paramBox = pane.appendChild(h('div', { class: 'param-box' }));
+      this.renderParams();
       if (!app.controls.length) pane.appendChild(h('div', { class: 'empty' }, '还没有控件。'));
       app.controls.forEach((c, i) => {
         const w = widget(app, c, this.runner);
@@ -289,7 +291,40 @@
       this.msgEl.style.display = this.msg ? '' : 'none';
       pane.appendChild(this.msgEl);
     }
-    update() { for (const w of this.widgets || []) w.update(); }
+    update() { for (const w of this.widgets || []) w.update(); for (const f of this.paramLive || []) f(); }
+    /** 参数：可以拖动的数，图形的尺寸可以写成含它的算式 */
+    renderParams() {
+      const app = this.app, S = app.S, box = this.paramBox;
+      if (!box) return;
+      box.innerHTML = '';
+      this.paramLive = [];
+      const PR = SG.Params, list = PR.all(S), fmt = (o) => (o.v ? SG.Exact.fmtNum(o.v.value, 3) + (o.def.unit || '') : '？');
+      box.appendChild(h('div', { class: 'pb-h' }, h('b', null, '参数'), h('span', { style: { flex: 1 } }), h('button', { class: 'btn', onclick: () => this.addParam() }, '＋ 添加参数')));
+      if (!list.length) box.appendChild(h('div', { class: 'note' }, '参数是一个可以拖动的数，比如 x。把正方体的棱长填成 x、球的半径填成 x/2，拖动 x，两个一起变。'));
+      for (const o of list) {
+        const val = h('b', { class: 'pv' }, fmt(o)), row = h('div', { class: 'param-row' }, h('span', { class: 'pn', title: o.def.label || '' }, o.name + (o.def.label ? '（' + o.def.label + '）' : '')));
+        if (o.def.expr) row.append(h('span', { class: 'pe' }, '= ' + PR.show(S, o.def.expr)), val);
+        else {
+          const r = h('input', { type: 'range', min: o.def.min, max: o.def.max, step: o.def.step || (o.def.max - o.def.min) / 400, value: o.def.val });
+          let snap = null;
+          r.addEventListener('input', () => { if (!snap) snap = app.snapshot(); o.def.val = +r.value; app.live(); });
+          r.addEventListener('change', () => { if (snap) { app.pushUndo(snap); snap = null; app.afterChange(); } });
+          row.append(r, val);
+          this.paramLive.push(() => { if (document.activeElement !== r) r.value = o.def.val; });
+        }
+        row.append(h('button', { class: 'btn', title: '修改：范围、算式、名称', onclick: () => { app.select(o.id); app.emit('openTab', 'props'); } }, '✎'), h('button', { class: 'btn', title: '删除（用到它的尺寸停在现在的数值）', onclick: () => app.change('删除参数', () => S.remove(o.id)) }, '✕'));
+        this.paramLive.push(() => { val.textContent = fmt(o); });
+        box.appendChild(row);
+      }
+    }
+    async addParam() {
+      const app = this.app, S = app.S, used = new Set(SG.Params.all(S).map((o) => o.name)), name = ['x', 'y', 'k', 'm', 'p', 'q', 'u', 'w'].find((n) => !used.has(n)) || '';
+      const r = await UI.form('添加参数', [{ key: 'name', label: '名称', value: name }, { key: 'unit', label: '单位', type: 'select', value: '', options: [{ value: '', label: '无（长度、比例等）' }, { value: '°', label: '度（角度）' }] }, { key: 'min', label: '最小', type: 'text', value: '1' }, { key: 'max', label: '最大', type: 'text', value: '4' }, { key: 'expr', label: '算式', type: 'text', value: '' }], '添加',
+        h('div', { class: 'info' }, '“算式”留空就是可以拖动的参数；填了（如 sqrt(4-x^2)），就由别的参数算出来。加好后，选中图形，在属性的尺寸框里填含它的算式。'));
+      if (!r) return;
+      const id = app.change('添加参数', () => app.C.exec(Object.assign({ op: 'param', name: r.name, unit: r.unit }, r.expr.trim() ? { expr: r.expr } : { min: r.min, max: r.max })).main);
+      if (id) UI.toast('已添加 ' + r.name.trim() + '，现在可以在图形的属性里填含它的算式了', 'ok');
+    }
   }
 
   /** 给 AI 生成的控件补上 id、校验格式 */

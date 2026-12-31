@@ -59,6 +59,8 @@
       }
       case '参数': {
         const k = arg.lastIndexOf('.');
+        const q = SG.Params && k < 0 && SG.Params.find(S, arg);
+        if (q && q.v) return fmtNum(q.v.value, f, q.def.unit === '°');
         const o = S.get(arg.slice(0, k));
         if (!o) throw new Error('无对象');
         const p = S.params(o).find((x) => x.key.join('.') === arg.slice(k + 1) || x.key[x.key.length - 1] === arg.slice(k + 1));

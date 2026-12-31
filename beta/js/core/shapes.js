@@ -14,7 +14,7 @@
   // ================================================================ 公式
   const FN = {
     sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, atan2: Math.atan2, arcsin: Math.asin, arccos: Math.acos, arctan: Math.atan,
-    sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, exp: Math.exp, ln: Math.log, log: Math.log10, sign: Math.sign, floor: Math.floor, min: Math.min, max: Math.max, pow: Math.pow, mod: (a, b) => ((a % b) + b) % b,
+    sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, exp: Math.exp, ln: Math.log, log: Math.log10, sign: Math.sign, floor: Math.floor, sind: (x) => Math.sin(x * D2R), cosd: (x) => Math.cos(x * D2R), tand: (x) => Math.tan(x * D2R), cotd: (x) => 1 / Math.tan(x * D2R), asind: (x) => Math.asin(x) / D2R, acosd: (x) => Math.acos(x) / D2R, atand: (x) => Math.atan(x) / D2R, min: Math.min, max: Math.max, pow: Math.pow, mod: (a, b) => ((a % b) + b) % b,
   };
   const cache = new Map();
   /** 编译算式为函数 f(env)；支持 + - * / ^、括号、常用函数、pi、e、变量，以及 2u、3(x+1) 这样的省略乘号 */

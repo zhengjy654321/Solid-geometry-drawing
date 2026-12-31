@@ -345,7 +345,7 @@
    * 画好后出现一条提示，几秒内可以一键改成另一种。make 返回新对象的 id；force：{ join: 要合并到的图形 id | null }
    */
   function createNew(app, label, make, force) {
-    const S = app.S, F = app.figs, had = S.objects.length > 0;
+    const S = app.S, F = app.figs, had = S.objects.some((o) => o.type !== 'param');
     const picked = app.sel.filter((id) => id !== app.fresh && S.map.has(id) && !S.isPinned(id));
     const last = picked[picked.length - 1];
     if (!force && last) F.touch(last);

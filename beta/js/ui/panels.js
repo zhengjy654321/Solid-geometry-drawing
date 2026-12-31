@@ -33,6 +33,7 @@
     const n = (r) => refName(S, r);
     switch (def.kind) {
       case 'free': return '自由点';
+      case 'param': return def.expr ? '= ' + SG.Params.show(S, def.expr) : '可拖动，' + Exact.fmtNum(def.min, 2) + ' ～ ' + Exact.fmtNum(def.max, 2) + (def.unit || '');
       case 'flat': return '从平面 ' + (S.map.has(Array.isArray(def.ref) ? def.ref[0] : def.ref) ? n(def.ref) : '（已删除）') + ' 取出，' + (def.lock ? '内容已锁定' : def.lost ? '保留最后的样子（' + def.lost + '）' : '跟着原图变');
       case 'onLine': return n([def.a, def.b]) + (def.mode === 'seg' ? ' 上' : ' 所在直线上') + '的点，t = ' + (Exact.recognize(def.t, { pi: false }) || Exact.fmtNum(def.t, 3));
       case 'onPlane': return '面 ' + n(def.plane) + ' 上的点';
@@ -142,8 +143,17 @@
         p.options.map((x) => h('option', { value: x.value, selected: String(x.value) === String(val) }, x.label))));
     }
     if (p.fixed) return field(p.label, h('span', null, String(val)));
-    const num = h('input', { type: 'number', class: 'num', value: +(+val).toFixed(6), step: p.step || 'any' });
+    // 由参数的算式决定的：显示算式，可以改；✕ 恢复成普通数值
+    const PR = SG.Params, path = PR.pathOf(p), src = o.exprs && o.exprs[path], some = PR.all(S).length > 0 && o.type !== 'param' && !p.int;
+    if (src) {
+      const inp = h('input', { type: 'text', class: 'num expr', value: PR.show(S, src), title: '含参数的算式，角度用度' });
+      inp.addEventListener('change', () => { if (app.change('修改算式', () => PR.assign(S, o, p, inp.value)) === undefined) inp.value = PR.show(S, src); });
+      return field(p.label, inp, h('span', { class: 'note', style: { margin: 0 } }, '= ' + (isFinite(+val) ? Exact.fmtNum(+val, 3) : '？') + (p.unit || '')),
+        h('button', { class: 'btn', title: '不再用算式，停在现在的数值', style: { padding: '1px 6px' }, onclick: () => app.change('取消算式', () => PR.unbind(o, path)) }, '✕'));
+    }
+    const num = h('input', some ? { type: 'text', class: 'num', value: +(+val).toFixed(6), title: '可以填数，也可以填含参数的算式，如 x/2' } : { type: 'number', class: 'num', value: +(+val).toFixed(6), step: p.step || 'any' });
     num.addEventListener('change', () => {
+      if (some && !/^\s*-?[\d.]+\s*$/.test(num.value)) { if (app.change('填入算式', () => PR.assign(S, o, p, num.value)) === undefined) num.value = +(+val).toFixed(6); return; }
       let v = parseFloat(num.value);
       if (!isFinite(v)) return;
       if (p.int) v = Math.round(v);
@@ -205,12 +215,12 @@
   /** 单个对象的全部属性（多选时也用于逐个列出） */
   function renderSingle(app, pane, o) {
     const S = app.S;
-    const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '多边形 / 面', plane: '平面', circle: '圆', curve: '曲线', surface: '曲面', flat: '截面图', sphere: '球', solid: '立体', fold: '翻折', measure: '度量', trace: '轨迹', mark: '标注' }[o.type];
+    const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '多边形 / 面', plane: '平面', circle: '圆', curve: '曲线', surface: '曲面', flat: '截面图', param: '参数', sphere: '球', solid: '立体', fold: '翻折', measure: '度量', trace: '轨迹', mark: '标注' }[o.type];
     // 名称
     const nameInp = h('input', { type: 'text', value: o.name || '', placeholder: S.displayName(o) });
     nameInp.addEventListener('change', () => {
       const v = nameInp.value.trim();
-      app.change('重命名', () => { if (!v) { if (o.type === 'point') throw new Error('点必须有名称'); o.name = null; } else app.C.setName(o, v); });
+      app.change('重命名', () => { if (o.type === 'param') { if (!/^[A-Za-zα-ωΑ-Ω][A-Za-z0-9α-ωΑ-Ω_]*$/.test(v)) throw new Error('参数的名称要以字母开头，如 x、θ、r1'); if (SG.Params.all(S).some((q) => q !== o && q.name === v)) throw new Error('已经有同名的参数'); o.name = v; return; } if (!v) { if (o.type === 'point') throw new Error('点必须有名称'); o.name = null; } else app.C.setName(o, v); });
     });
     pane.appendChild(sec(typeName + '　' + S.displayName(o), field('名称', nameInp)));
     const desc = describeDef(S, o.def);
@@ -291,6 +301,19 @@
         if (o.def.kind === 'cut') pane.appendChild(h('div', { class: 'btnrow' },
           h('button', { onclick: () => S_('换一侧', () => { o.def.side = -o.def.side; }) }, '换成另一侧'),
           h('button', { onclick: () => S_('封口', () => { o.def.cap = o.def.cap === false; }) }, o.def.cap === false ? '封上切面' : '去掉切面')));
+        break;
+      }
+      case 'param': {
+        const d = o.def, PR = SG.Params;
+        const set = (label, key, val, hint) => { const i = h('input', { type: 'text', class: 'num', value: val == null ? '' : typeof val === 'number' ? +val.toFixed(6) : val, title: hint || '' }); i.addEventListener('change', () => S_('修改参数', () => { const r = PR.parse(S, i.value, S.figOf(o.id)); if (r.ids.length) throw new Error('这里只能填数'); const v = SG.Shapes.compile(r.src)({}); if (!isFinite(v)) throw new Error('不是有效的数'); d[key] = v; if (d.min > d.max) [d.min, d.max] = [d.max, d.min]; d.val = Math.max(d.min, Math.min(d.max, d.val)); })); return field(label, i); };
+        if (d.expr) pane.appendChild(field('现在的值', h('b', null, o.v ? Exact.fmtNum(o.v.value, 4) + (d.unit || '') : '算不出来')));
+        else { for (const p of S.params(o)) pane.appendChild(paramControl(app, o, p)); pane.appendChild(set('最小', 'min', d.min)); pane.appendChild(set('最大', 'max', d.max)); }
+        const ex = h('input', { type: 'text', value: d.expr ? PR.show(S, d.expr) : '', placeholder: '留空：可以拖动' });
+        ex.addEventListener('change', () => S_('参数的算式', () => { if (!ex.value.trim()) { delete d.expr; if (d.min == null) { d.min = Math.min(0, d.val); d.max = Math.max(d.val * 2, d.val + 1); } return; } const r = PR.parse(S, ex.value, S.figOf(o.id)); if (r.ids.includes(o.id)) throw new Error('算式里不能用它自己'); d.expr = r.src; S.recompute(); if (o.err) throw new Error(o.err); }));
+        pane.appendChild(field('算式', ex));
+        pane.appendChild(field('单位', h('select', { onchange: (e) => S_('单位', () => { d.unit = e.target.value; }) }, [['', '无'], ['°', '度']].map(([v, l]) => h('option', { value: v, selected: (d.unit || '') === v }, l)))));
+        const used = S.objects.filter((x) => (x.exprs && Object.values(x.exprs).some((e) => PR.idsOf(e).includes(o.id))) || (x.type === 'param' && x.def.expr && PR.idsOf(x.def.expr).includes(o.id)));
+        pane.appendChild(h('div', { class: 'info' }, used.length ? '用到它的：' + used.map((x) => S.displayName(x)).join('、') : '还没有用上。选中图形，在它的半径、棱长、坐标等框里填含 ' + o.name + ' 的算式，如 ' + o.name + '/2，就会跟着它变。'));
         break;
       }
       case 'flat':
@@ -611,6 +634,7 @@
 
   // ------------------------------------------------------------ 对象列表
   const GROUPS = [
+    ['参数', (o) => o.type === 'param'],
     ['点', (o) => o.type === 'point'],
     ['线', (o) => SG.LINE_TYPES.has(o.type)],
     ['面', (o) => o.type === 'polygon' || o.type === 'plane'],
