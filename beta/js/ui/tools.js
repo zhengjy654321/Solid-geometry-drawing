@@ -349,8 +349,8 @@
     const picked = app.sel.filter((id) => id !== app.fresh && S.map.has(id) && !S.isPinned(id));
     const last = picked[picked.length - 1];
     if (!force && last) F.touch(last);
-    const cur = F.cur(), home = had ? (cur ? cur.id : 'f1') : null; // 新建之前的当前图形
-    const join = force ? !!force.join : !!last || !had;
+    const now = F.cur(), cur = now && F.source(now.id), home = had ? (cur ? cur.id : 'f1') : null; // 新建之前的当前图形
+    const join = force ? !!force.join : (!!last && !(now && now.flat)) || !had; // 截面图是平面图，立体不能建在里面
     if (force && force.join) F.setCur(force.join);
     const w = app.work;
     if (join && w.kind === 'ref') {
@@ -374,31 +374,55 @@
     return id;
   }
 
-  /** 新建后的提示条：说明建在哪里，点另一个就改过去（撤销后按另一种方式重画），过几秒自己消失 */
-  function note(app, label, make, join, home) {
+  /** 画布上方的提示条：说明刚才默认怎么处理的，点另一个就改；几秒后或有别的改动时自己消失。items: [{ label, on, fn, off 不能点的原因 }] */
+  function noteBar(app, text, items) {
     let el = document.getElementById('newnote');
-    if (!el) { el = h('div', { id: 'newnote' }); app.canvas.parentElement.appendChild(el); el.addEventListener('pointerdown', (e) => e.stopPropagation()); }
-    const F = app.figs, U = app.undoStack, top = U[U.length - 1];
-    const hide = () => { clearTimeout(el._t); el.classList.add('hidden'); };
-    const locked = (app.S.fig(home) || {}).pin;
-    const to = F.list.length > 1 && app.S.fig(home) ? F.no(home) : '原来的图形';
-    const go = (j) => {
-      if (j === join) return;
-      if (U[U.length - 1] !== top) { hide(); UI.toast('后面又有别的改动，不能直接改了。可以选中图形，用下面的“合成一个图形 / 单独成一个图形”'); return; }
-      hide();
-      app.undo(true);
-      createNew(app, label, make, { join: j ? home : null });
-    };
+    if (!el) {
+      el = h('div', { id: 'newnote' });
+      app.canvas.parentElement.appendChild(el);
+      el.addEventListener('pointerdown', (e) => e.stopPropagation());
+      app.on('change', () => { if (el._top && app.undoStack[app.undoStack.length - 1] !== el._top) el._hide(); });
+    }
+    const U = app.undoStack, top = U[U.length - 1];
+    const hide = (el._hide = () => { clearTimeout(el._t); el.classList.add('hidden'); });
     el.innerHTML = '';
-    el.append(h('span', null, join ? '已建在' + to + '里' : '已单独新建'),
-      h('button', { class: join ? '' : 'on', onclick: () => go(false) }, '单独'),
-      h('button', { class: join ? 'on' : '', disabled: !!locked, title: locked ? '它锁定了，先解锁才能合并' : '', onclick: () => go(true) }, '合并到' + to),
-      h('button', { class: 'x', title: '关掉提示', onclick: hide }, '✕'));
+    el.append(h('span', null, text), ...items.map((x) => h('button', {
+      class: x.on ? 'on' : '', disabled: !!x.off, title: x.off || '', onclick: () => {
+        if (x.on) return;
+        if (U[U.length - 1] !== top) { hide(); UI.toast('后面又有别的改动，不能直接改了，可以先撤销'); return; }
+        hide();
+        app.undo(true);
+        x.fn();
+      },
+    }, x.label)), h('button', { class: 'x', title: '关掉提示', onclick: hide }, '✕'));
     el.classList.remove('hidden');
     clearTimeout(el._t);
     el._t = setTimeout(hide, 8000);
-    if (!note.on) { note.on = true; app.on('change', () => { if (el._top && app.undoStack[app.undoStack.length - 1] !== el._top) { clearTimeout(el._t); el.classList.add('hidden'); } }); }
     el._top = top;
+  }
+  /** 新建后的提示：建在哪里（改的时候撤销，再按另一种方式重画） */
+  function note(app, label, make, join, home) {
+    const F = app.figs, to = F.list.length > 1 && app.S.fig(home) ? F.no(home) : '原来的图形';
+    const go = (j) => createNew(app, label, make, { join: j ? home : null });
+    noteBar(app, join ? '已建在' + to + '里' : '已单独新建', [{ label: '单独', on: !join, fn: () => go(false) }, { label: '合并到' + to, on: join, off: (app.S.fig(home) || {}).pin ? '它锁定了，先解锁才能合并' : '', fn: () => go(true) }]);
+  }
+  /** 切开后的提示：留下的是哪一块 */
+  function cutNote(app, args, o) {
+    const c = app.C.lastCut;
+    if (!c) return;
+    const V3 = SG.V, names = (s) => c.verts.filter((v) => v.s * s > 1e-7).map((v) => v.name);
+    const label = (s) => {
+      const l = names(s);
+      if (l.length) return '含 ' + l.slice(0, 3).join('、') + (l.length > 3 ? '… ' : ' ') + '的一块';
+      const n = V3.scale(c.n, s), x = V3.dot(app.cam.a1, n), y = V3.dot(app.cam.a2, n);
+      return Math.hypot(x, y) < 0.2 ? (V3.dot(app.cam.F, n) > 0 ? '靠前的一块' : '靠后的一块') : Math.abs(y) >= Math.abs(x) * 0.6 ? (y > 0 ? '上面的一块' : '下面的一块') : x > 0 ? '右边的一块' : '左边的一块';
+    };
+    const side = c.side, redo = (s) => {
+      const id = app.change('切开', () => app.ui.valid(() => app.C.exec({ op: 'cut', target: args[0], plane: args[1], keep: s, cap: o.cap }).main));
+      if (id) { app.select(id); cutNote(app, args, o); }
+    };
+    const both = [1, -1].map((s) => ({ label: label(s), on: s === side, fn: () => redo(s) }));
+    noteBar(app, '切开后留下：', side === 1 ? both : both.reverse());
   }
 
   /** 模板参数对话框 */
@@ -463,8 +487,15 @@
   tool({
     id: 'cutKeep', label: '切开，只留一侧', desc: '用平面切立体、球或曲面，只留一侧（半球、球冠、斜截的圆柱、切掉一角的正方体……）；可以接着再切',
     inputs: [{ type: 'cuttable' }, PL('选择切割平面（或三个点）')],
-    options: [{ key: 'keep', label: '保留', type: 'select', def: 'above', options: [{ value: 'above', label: '上方 / 左后方' }, { value: 'below', label: '下方 / 右前方' }] }, { key: 'cap', label: '封上切面', type: 'check', def: true }],
+    options: [{ key: 'keep', label: '保留', type: 'select', def: 'big', options: [{ value: 'big', label: '较大的一块' }, { value: 'above', label: '上方 / 左后方' }, { value: 'below', label: '下方 / 右前方' }] }, { key: 'cap', label: '封上切面', type: 'check', def: true }],
     run: (app, a, o) => app.C.exec({ op: 'cut', target: a[0], plane: a[1], keep: o.keep, cap: o.cap }).main,
+    after: cutNote,
+  });
+  tool({
+    id: 'takeFlat', label: '取出截面', desc: '把一个平面上的全部交线、点取出来，画成一张正对着你的平面图；它不能旋转，可以拖动，默认跟着原图变，也可以锁定内容',
+    inputs: [PL('选择截面、平面或面（也可以依次点三个点）')],
+    run: (app, a) => app.figs.addFlat(a[0]).id,
+    after: (app, a, o, id) => { app.figs.placeFlat(app.S.map.get(id)); app.fresh = id; },
   });
   tool({
     id: 'revolveT', label: '旋转体', desc: '多边形、圆或曲线绕一条直线旋转一周（或指定角度）', inputs: [{ type: 'loop', label: '选择要旋转的多边形、圆或曲线' }, L('选择旋转轴')],
@@ -526,7 +557,7 @@
     { id: 'shape2d', label: '平面图形', tools: TPL2.map((k) => 'tpl_' + k).concat(['tpl_circle']) },
     { id: 'solid', label: '立体', tools: TPL3.map((k) => 'tpl_' + k).concat(['tpl_sphere']), sub: { title: '由底面生成（先用"多边形"画底面）', tools: ['extrudePrism', 'extrudeOblique', 'extrudePyramid', 'pyramidApex', 'extrudeFrustum', 'hull'] } },
     { id: 'sphere', label: '球与圆', tools: ['circumSphere', 'inSphere', 'midSphere', 'circum4', 'sphereSection', 'sphereSolid', 'sphereCR', 'sphereCP', 'circleCR', 'circle3'], sub: { title: '曲线与曲面', tools: ['arcT', 'curveF', 'curvePt', 'surfF', 'ruledCone', 'ruledCyl'] } },
-    { id: 'section', label: '截面折叠', tools: ['section', 'cutKeep', 'revolveT', 'fold', 'rotatePoint'] },
+    { id: 'section', label: '截面折叠', tools: ['section', 'takeFlat', 'cutKeep', 'revolveT', 'fold', 'rotatePoint'] },
     { id: 'measure', label: '度量', tools: measureTools },
     { id: 'mark', label: '标注轨迹', tools: ['rightAngle', 'angleMark', 'trace'] },
     { id: 'text', label: '文字', tools: ['text'] },

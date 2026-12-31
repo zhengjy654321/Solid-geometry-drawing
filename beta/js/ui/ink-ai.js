@@ -14,7 +14,7 @@
 请先认字，再判断属于哪种情况：
 1. 对当前图形的作图要求（如"过 A 作 BC 的垂线""取 PC 中点 E 连 BE""作二面角的平面角"）→ mode 为 "add"，只输出新增 / 修改的指令。
 2. 直接在图上画的草图（一条线、一个圈、一个点）→ 根据图2 中的位置判断它连接或指向哪些对象（靠近某个点、中点、棱时就取那个对象），用构造型指令作出，mode 为 "add"。
-3. 手抄的一道题，或要求另外画一个独立的图形（如"旁边再画一个立方体"）→ mode 为 "new"，像在空白画布上一样从原点开始画出整个图形：不要引用当前图形中的对象，也不用考虑位置和避让（程序会保留原图，把新图自动放到字迹旁的空白处），直接使用题目中的名称，A、B、C 等与原图重复没有关系；包括题目中给出的点、线、动点；不需要解题。当前画布为空时也用 "new"。
+3. 手抄的一道题，或要求另外画一个独立的图形（如"旁边再画一个立方体"）→ mode 为 "new"，像在空白画布上一样从原点开始画出整个图形：不要引用当前图形中的对象，也不用考虑位置和避让（程序会保留原图，把新图自动放到字迹旁的空白处），直接使用题目中的名称，A、B、C 等与原图重复没有关系；包括题目中给出的点、线、动点；外层立体用真正的立体指令，并画出解题要用的参考线（见"新画一道题的图时"），但不需要写解题过程。当前画布为空时也用 "new"。
 认字注意：手写可能潦草，结合立体几何常识与图中已有的点名来判断（如 1 与 l、O 与 0、B 与 8、⊥、∥、∠、下标）。
 输出仍是一个 JSON 对象，在原有字段之外增加两个字段：
 "read": "你认出的手写内容，逐字转写成文字（草图则简述画了什么）",
@@ -111,7 +111,7 @@
       const ids = new Set(list.map((s) => s.id));
       ink.settle();
       const figs = app.figs;
-      if (figs.multi) figs.setCur(figs.nearest(this.union(list))); // 要求是写给最近的那个图形的
+      if (figs.multi) { const g = figs.source(figs.nearest(this.union(list))); if (g) figs.setCur(g.id); } // 要求是写给最近的那个图形的
       const im = this.images(list);
       const P = SG.AIPrompt;
       const ask = (fix ? '用户已把手写内容改正为下面的文字，以此为准（图片仅供参考位置）：\n' + fix : '作图要求写在图片中，请认出来并完成。') + (im.note ? '\n\n' + im.note : '');
@@ -149,7 +149,7 @@
           let data;
           try {
             data = P.parseReply(res.content);
-            await this.apply(data, run);
+            await this.apply(data, run, k === 0);
             clearInterval(timer);
             this.done(ui, data, run);
             break;
@@ -178,7 +178,7 @@
     }
 
     /** 执行返回的指令（整体为一个撤销步骤） */
-    async apply(data, run) {
+    async apply(data, run, strict) {
       const app = this.app, ink = this.ink, S = app.S;
       const cmds = Array.isArray(data.commands) ? data.commands : [];
       const ctls = Array.isArray(data.controls) ? data.controls : [];
@@ -199,6 +199,8 @@
           run.created = SG.AIPrompt.execute(app, cmds).created;
           app.undoStack.pop();
         }
+        const fake = strict && isNew ? SG.AIPrompt.fakeSolid(app, fig) : '';
+        if (fake) throw new Error(fake);
       } catch (e) {
         app.restore(snap);
         app.afterChange();
@@ -220,6 +222,7 @@
             app.fit(this.freeRect(run.ids));
             if (turned) { app.emit('viewmode'); app.emit('viewbase'); }
           });
+          for (const o of S.objects) if (o.type === 'flat') app.figs.placeFlat(o);
         }
         app.emit('work');
         app.emit('camera');

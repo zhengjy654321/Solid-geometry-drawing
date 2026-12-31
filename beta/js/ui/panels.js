@@ -33,6 +33,7 @@
     const n = (r) => refName(S, r);
     switch (def.kind) {
       case 'free': return '自由点';
+      case 'flat': return '从平面 ' + (S.map.has(Array.isArray(def.ref) ? def.ref[0] : def.ref) ? n(def.ref) : '（已删除）') + ' 取出，' + (def.lock ? '内容已锁定' : def.lost ? '保留最后的样子（' + def.lost + '）' : '跟着原图变');
       case 'onLine': return n([def.a, def.b]) + (def.mode === 'seg' ? ' 上' : ' 所在直线上') + '的点，t = ' + (Exact.recognize(def.t, { pi: false }) || Exact.fmtNum(def.t, 3));
       case 'onPlane': return '面 ' + n(def.plane) + ' 上的点';
       case 'onCircle': return '圆上的点';
@@ -204,7 +205,7 @@
   /** 单个对象的全部属性（多选时也用于逐个列出） */
   function renderSingle(app, pane, o) {
     const S = app.S;
-    const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '多边形 / 面', plane: '平面', circle: '圆', curve: '曲线', surface: '曲面', sphere: '球', solid: '立体', fold: '翻折', measure: '度量', trace: '轨迹', mark: '标注' }[o.type];
+    const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '多边形 / 面', plane: '平面', circle: '圆', curve: '曲线', surface: '曲面', flat: '截面图', sphere: '球', solid: '立体', fold: '翻折', measure: '度量', trace: '轨迹', mark: '标注' }[o.type];
     // 名称
     const nameInp = h('input', { type: 'text', value: o.name || '', placeholder: S.displayName(o) });
     nameInp.addEventListener('change', () => {
@@ -292,6 +293,11 @@
           h('button', { onclick: () => S_('封口', () => { o.def.cap = o.def.cap === false; }) }, o.def.cap === false ? '封上切面' : '去掉切面')));
         break;
       }
+      case 'flat':
+        pane.appendChild(h('div', { class: 'info' }, '平面图，不能旋转，拖动可以挪位置。' + (o.def.lost && !o.def.lock ? '原图那边：' + o.def.lost + '，所以保留着最后的样子。' : '')));
+        pane.appendChild(h('div', null, check('锁定内容（原图变它不变）', !!o.def.lock, (v) => S_('锁定内容', () => { o.def.lock = v; }))));
+        pane.appendChild(h('div', null, check('显示字母', st.label !== false, (v) => S_('字母', () => { st.label = v; }))));
+        break;
       case 'sphere': sphereProps(app, pane, o); break;
       case 'solid': solidProps(app, pane, o); break;
       case 'fold': {
@@ -610,7 +616,7 @@
     ['立体', (o) => o.type === 'solid'],
     ['球与圆', (o) => o.type === 'sphere' || o.type === 'circle'],
     ['曲线与曲面', (o) => o.type === 'curve' || o.type === 'surface'],
-    ['其他', (o) => ['fold', 'trace', 'mark'].includes(o.type)],
+    ['其他', (o) => ['flat', 'fold', 'trace', 'mark'].includes(o.type)],
   ];
   function renderObjects(app) {
     const pane = document.getElementById('pane-objects');

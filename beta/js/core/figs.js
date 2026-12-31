@@ -20,13 +20,14 @@
       case 'free': def.x += d[0]; def.y += d[1]; def.z += d[2]; return true;
       case 'tpl': if (!def.frame) def.frame = SG.Solids.frameDefault(); def.frame.o = V.add(def.frame.o, d); return true;
       case 'planeAxis': def.t = V.add(def.t || [0, 0, 0], d); return true;
+      case 'flat': def.pos = V.add(def.pos, d); return true;
       case 'text': if (def.at || def.line) return false; def.pos = V.add(def.pos || [0, 0, 0], d); return true;
       case 'curveF': case 'surfF': if (def.origin) return false; def.o = V.add(def.o || [0, 0, 0], d); return true;
       case 'folded': return moveDef(def.inner, d);
       default: return false;
     }
   }
-  const isRoot = (def) => def.kind === 'folded' ? isRoot(def.inner) : def.kind === 'free' || def.kind === 'tpl' || def.kind === 'planeAxis' || ((def.kind === 'curveF' || def.kind === 'surfF') && !def.origin) || (def.kind === 'text' && !def.at && !def.line);
+  const isRoot = (def) => def.kind === 'folded' ? isRoot(def.inner) : def.kind === 'free' || def.kind === 'tpl' || def.kind === 'planeAxis' || def.kind === 'flat' || ((def.kind === 'curveF' || def.kind === 'surfF') && !def.origin) || (def.kind === 'text' && !def.at && !def.line);
 
   const P = SG.Scene.prototype;
   /** 对象属于哪个图形（没有分图形时为 null） */
@@ -61,23 +62,34 @@
     set active(id) { this.setCur(id); }
     /** 当前图形 */
     cur() { return this.S.fig(this._a) || this.list.filter((f) => !f.pin).pop() || this.list[this.list.length - 1] || null; }
-    touch(id) { const f = id && this.S.figOf(id); if (f) this.setCur(f); }
+    /** 操作了某个对象：它的图形成为当前图形（选中截面图不算，之后作的图仍归原图） */
+    touch(id) { const o = id && this.S.map.get(id), f = o && o.type !== 'flat' && this.S.figOf(id); if (f) this.setCur(f); }
     /** 当前图形的平移（工作面、网格、坐标轴以它为原点） */
     T() { const f = this.cur(); return f ? f.T : [0, 0, 0]; }
     /** 可以操作的图形：当前图形锁定时换成别的没锁定的；都锁定时为 null */
     free() { const c = this.cur(); return c && !c.pin ? c : this.list.filter((f) => !f.pin).pop() || null; }
+    /** 可以旋转的图形：取出的截面图是平面的，不能转 */
+    spinner() { const ok = (f) => f && !f.pin && !f.flat, c = this.cur(); return ok(c) ? c : this.list.filter(ok).pop() || null; }
+    /** 截面图是从哪个图形取出来的；fid 不是截面图时就是它自己 */
+    source(fid) {
+      const S = this.S, f = S.fig(fid);
+      if (!f || !f.flat) return f;
+      const o = this.objects(fid).find((x) => x.type === 'flat'), r = o && (Array.isArray(o.def.ref) ? o.def.ref[0] : o.def.ref);
+      return S.fig(S.figOf(r)) || this.list.filter((x) => !x.flat).pop() || null;
+    }
     /** 编号（图1、图2……），以及需要区分时放在文字前面的"图1 · " */
     no(id) { return '图' + (this.list.findIndex((f) => f.id === id) + 1); }
     tag() { const c = this.cur(); return c && this.list.length > 1 ? this.no(c.id) + ' · ' : ''; }
 
     // ---------------------------------------------------------- 当前图形与各自的视角
     /** 把主相机的视角、工作面记到当前图形上（存盘、切换之前） */
-    stash() { const c = this.cur(); if (c) { c.view = this.app.cam.pose(); c.work = this.app.work; } this.S.figCur = c ? c.id : null; }
+    stash() { const c = this.cur(); if (c && !c.flat) this._pose = this.app.cam.pose(); if (c) { c.view = this.app.cam.pose(); c.work = this.app.work; } this.S.figCur = c ? c.id : null; }
     /** 主相机换成当前图形的视角和工作面 */
     take() {
       const c = this.cur(), app = this.app;
       if (!c) return;
       this._a = c.id;
+      this._top = !!c.flat;
       if (c.view) app.cam.setPose(c.view);
       app.work = c.work || { kind: 'xy', h: 0 };
       this.settle();
@@ -109,14 +121,14 @@
     /** 当前图形可以转吗？锁定时换成别的；全都锁定时提示 */
     turnable() {
       const c = this.cur();
-      if (!c || !c.pin) return true;
-      const f = this.free();
+      if (!c || !(c.pin || c.flat)) return true;
+      const f = this.spinner();
       if (f) { this.setCur(f.id); return true; }
-      if (Date.now() - (this._warn || 0) > 2500) { this._warn = Date.now(); SG.UI.toast('图形已锁定，不能旋转。点图形左上角的 🔒 可以解锁'); }
+      if (Date.now() - (this._warn || 0) > 2500) { this._warn = Date.now(); SG.UI.toast(c.flat ? '截面图是平面的，不能旋转' : '图形已锁定，不能旋转。点图形左上角的 🔒 可以解锁'); }
       return false;
     }
     /** "全部一起转"时，除当前图形外还要一起转的 */
-    others() { return this.app.view.turnAll ? this.list.filter((f) => !f.pin && f !== this.cur() && f.view) : []; }
+    others() { return this.app.view.turnAll ? this.list.filter((f) => !f.pin && !f.flat && f !== this.cur() && f.view) : []; }
     /** 手指（光标）按在哪个图形上或附近；离得都远时为 null。锁定的跳过 */
     pick(x, y, far) {
       if (!this.list.length) return null;
@@ -152,6 +164,40 @@
       this.S.figs.push(f);
       this.setCur(f.id);
       return f;
+    }
+    /** 把平面 ref 上的图形取出来，成为一张平面图（不能旋转）。在可撤销的步骤里调用，之后用 placeFlat 摆放 */
+    addFlat(ref, name) {
+      const S = this.S, cam = this.app.cam;
+      this.ensure();
+      this.settle();
+      S.recompute();
+      const pl = S.ctx.plane(ref), c = this.camOf(Array.isArray(ref) ? ref[0] : ref);
+      const steep = Math.abs(pl.n[2]) < 0.985; // 不是水平面：图中朝上的方向取原图的竖直方向，否则取最接近屏幕上方的坐标轴（图才是正的）
+      const f = { id: this.newId(), c: [0, 0, 0], T: [0, 0, 0], flat: true, view: { mode: 'ortho', az: -90, el: 90, yaw: 0, base: null } };
+      const def = { kind: 'flat', ref, up: steep ? [0, 0, 1] : [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]].sort((p, q) => V.dot(q, c.a2) - V.dot(p, c.a2))[0], sgn: V.dot(pl.n, c.F) < 0 ? -1 : 1, pos: [0, 0, 0] };
+      def.data = SG.Flat.compute(S, def);
+      const o = S.add({ type: 'flat', name: name && !S.nameUsed(name) ? name : S.freshName('截面图1'), def });
+      o.fig = f.id;
+      S.figs.push(f);
+      S._figMemo = null;
+      S.recompute();
+      const w = cam.target; // 先放在视野中心的深度上，随后再找空位
+      this.shift(f, w);
+      S.recompute();
+      this.recenter();
+      return o;
+    }
+    placeFlat(o) { const f = this.S.fig(o.fig); if (f) { this.app.ink.ai.placeBeside(f, new Set()); this.flash(f.id); } }
+    /** 取出截面（一个可撤销的步骤） */
+    takeFlat(ref) {
+      let o = null;
+      const ok = this.app.change('取出截面', () => { o = this.addFlat(ref); return o.id; });
+      if (!ok) return null;
+      this.placeFlat(o);
+      this.app.select(o.id);
+      this.app.fresh = o.id;
+      this.app.autosave();
+      return o.id;
     }
     /** 锁定 / 解锁 */
     setPin(ids, on) {
@@ -277,11 +323,20 @@
     /** 新建的根对象归入当前图形（坐标就是按它的视角、工作面算出来的）；去掉已经空了的图形；中心跟着内容更新 */
     tidy() {
       const S = this.S;
-      if (!S.figs.length) return;
+      const q = this.app.C.flats || []; // AI 指令里要求取出的截面
+      if (q.length) {
+        this.app.C.flats = [];
+        for (const x of q) { try { this.placeFlat(this.addFlat(x.ref, x.name)); } catch (e) { SG.UI.toast('截面没有取出来：' + e.message, 'err'); } }
+      }
+      if (!S.figs.length) {
+        if (this._top) { this._top = false; this.app.cam.setPose(this._pose || { mode: 'ortho', az: 32, el: 18, yaw: 0, base: null }); this.app.emit('viewmode'); this.app.emit('viewbase'); } // 画布清空前正看着截面图：视角换回来
+        return;
+      }
       S._figMemo = null;
       for (const o of S.objects) {
         if (!isRoot(o.def) || (o.fig && S.fig(o.fig))) continue;
-        const c = this.cur();
+        let c = this.cur();
+        if (c && c.flat && o.type !== 'point' && o.type !== 'mark') { c = this.source(c.id); if (c && c.id !== this._a) this.setCur(c.id); } // 截面图里只放点、线、文字
         o.fig = (c && !c.pin ? c : this.spawn()).id; // 当前图形锁定了：新画的东西自成一个图形
         S._figMemo = null;
       }
@@ -290,7 +345,7 @@
         for (const o of S.objects) {
           if (o.type === 'measure' || isRoot(o.def)) continue;
           const fs = [...new Set(S.deps(o).map((d) => S.figOf(d)).filter(Boolean))];
-          if (fs.length < 2 || fs.some((f) => S.fig(f).pin)) continue;
+          if (fs.length < 2 || fs.some((f) => S.fig(f).pin || S.fig(f).flat)) continue;
           const c = (this.cur() || {}).id, big = fs.filter((f) => this.solid(f));
           this.merge(fs, big.includes(c) || !big.length ? c : big[0]);
           if (big.length > 1) SG.UI.toast('两个图形连在一起，已合成一个；点“撤销”可以分开', '', 3500);
@@ -315,6 +370,7 @@
         if (S.figs.length) { this._a = S.fig(a) ? a : S.figCur; this.take(); }
         else if (live.has('f1')) { // 只剩一个图形，回到不分图形的状态
           const f = live.get('f1');
+          this._top = false;
           this.app.cam.setPose(f.view); this.app.work = f.work || { kind: 'xy', h: 0 };
           this.app.emit('work'); this.app.emit('viewmode'); this.app.emit('viewbase');
         }
@@ -339,7 +395,7 @@
      * fn 抛出错误时不复原，由调用者用快照恢复。
      */
     local(fn, fid) {
-      const S = this.S, f = S.fig(fid) || this.cur();
+      const S = this.S, f = S.fig(fid) || this.source((this.cur() || {}).id);
       if (!f) return fn();
       this.settle();
       const back = S.figs.map((g) => [g, g.T.slice()]);

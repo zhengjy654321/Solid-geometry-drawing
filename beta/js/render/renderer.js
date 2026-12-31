@@ -442,6 +442,9 @@
       }
     }
 
+    // ---------------------------------------------- 取出的截面图
+    for (const o of vis) if (o.type === 'flat') SG.Flat.draw(o, dl, P2, view, !exp && hl.get(o.id) ? HL[hl.get(o.id)] : null);
+
     // ---------------------------------------------- 曲面、曲线围成的区域
     for (const o of vis) {
       const h = !exp && hl.get(o.id), k = dim(o.id) ? DIM : 1;

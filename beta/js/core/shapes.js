@@ -519,13 +519,15 @@
     let side = 0;
     const k = c.keep;
     if (k === 1 || k === -1) side = k;
-    else if (k == null || k === 'above' || k === 'below') { side = (Math.abs(pl.n[2]) > 1e-9 ? Math.sign(pl.n[2]) : Math.abs(pl.n[0]) > 1e-9 ? -Math.sign(pl.n[0]) : Math.sign(pl.n[1])) * (k === 'below' ? -1 : 1); }
+    else if (k == null || k === 'big') side = this._bigSide(o, pl);
+    else if (k === 'above' || k === 'below') { side = (Math.abs(pl.n[2]) > 1e-9 ? Math.sign(pl.n[2]) : Math.abs(pl.n[0]) > 1e-9 ? -Math.sign(pl.n[0]) : Math.sign(pl.n[1])) * (k === 'below' ? -1 : 1); }
     else {
       const p = Array.isArray(k) && typeof k[0] === 'number' ? k.map(Number) : S.ctx.pt(this.point(k)), s = V.dot(pl.n, p) - pl.d;
       if (Math.abs(s) < 1e-7) err('keep 指定的点在切割平面上，分不清要留哪一侧');
       side = Math.sign(s);
     }
     const hide = c.hideOriginal !== false;
+    this.lastCut = { side, n: pl.n, verts: (o.verts || []).filter((id) => o.type === 'solid' && !(o.v && o.v.curved) && S.map.get(id)).map((id) => ({ name: S.map.get(id).name, s: V.dot(pl.n, S.map.get(id).v) - pl.d })) };
     if (o.type === 'solid' && !o.curved && !(o.v && o.v.curved)) {
       const vs = o.verts || [], P = vs.map((id) => S.map.get(id).v), sd = P.map((p) => side * (V.dot(pl.n, p) - pl.d)), e = 1e-7 * (1 + Math.max(...P.map(V.len)));
       const h = G.convexHull(P);
@@ -553,5 +555,38 @@
     return style(r, c);
   };
 
-  SG.Shapes = { compile, num, silhouette, meshOf, orient, earcut };
+  /** 较大的一块在平面的哪一侧；一样大时取上方（竖直平面取左后方） */
+  C._bigSide = function (o, pl) {
+    const up = Math.abs(pl.n[2]) > 1e-9 ? Math.sign(pl.n[2]) : Math.abs(pl.n[0]) > 1e-9 ? -Math.sign(pl.n[0]) : Math.sign(pl.n[1]);
+    if (o.type === 'sphere') { const d = V.dot(pl.n, o.v.c) - pl.d; return Math.abs(d) < 1e-7 * o.v.r ? up : Math.sign(d); }
+    let P, T;
+    if (o.type === 'solid' && !(o.v && o.v.curved)) {
+      P = (o.verts || []).map((id) => this.S.map.get(id).v);
+      const h = G.convexHull(P);
+      if (!h) return up;
+      T = h.faces.flatMap((f) => f.slice(2).map((x, i) => [f[0], f[i + 1], x]));
+    } else { const m = meshOf(this.S.ctx, o.id); P = m.P; T = m.T; }
+    // 以内部一点为顶点拆成四面体，按平面切开后分别求体积
+    const g = V.centroid(P), d = (p) => V.dot(pl.n, p) - pl.d, vol = [0, 0];
+    const tet = (q) => Math.abs(V.dot(V.sub(q[1], q[0]), V.cross(V.sub(q[2], q[0]), V.sub(q[3], q[0])))) / 6;
+    const part = (q) => { // 四面体在正侧的体积
+      const a = q.filter((p) => d(p) > 0), b = q.filter((p) => d(p) <= 0), X = (p, r) => V.lerp(p, r, d(p) / (d(p) - d(r)));
+      if (!a.length) return 0;
+      if (!b.length) return tet(q);
+      if (a.length === 1) return tet([a[0], X(a[0], b[0]), X(a[0], b[1]), X(a[0], b[2])]);
+      if (b.length === 1) return tet(q) - tet([b[0], X(a[0], b[0]), X(a[1], b[0]), X(a[2], b[0])]);
+      const [p, r] = a, [s, t] = b, ps = X(p, s), pt = X(p, t), rs = X(r, s), rt = X(r, t);
+      return tet([p, ps, pt, rt]) + tet([p, ps, rs, rt]) + tet([p, r, rs, rt]);
+    };
+    for (const t of T) { const q = [g].concat(t.map((i) => P[i])), a = part(q); vol[0] += a; vol[1] += tet(q) - a; }
+    return Math.abs(vol[0] - vol[1]) < 1e-3 * (vol[0] + vol[1]) ? up : vol[0] > vol[1] ? 1 : -1;
+  };
+  /** 取出截面：等图形画好后由 figs 处理 */
+  C.op_takeSection = function (c) {
+    const ref = this.plane(c.plane || c.section || err('请指定平面 plane'));
+    (this.flats = this.flats || []).push({ ref, name: c.name });
+    return null;
+  };
+
+  SG.Shapes = { compile, num, silhouette, meshOf, orient, earcut, weld };
 })(globalThis.SG = globalThis.SG || {});

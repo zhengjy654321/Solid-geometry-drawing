@@ -110,7 +110,7 @@
 45. {"op":"constrain","target":"F","anchor":"A","mode":"plane","axisPlane":"yz"} —— 让点 F 保持到 A 的距离不变，绕 A 转动：mode 为 "space" 时在空间中转动；mode 为 "plane" 时锁定在过 A 且与某平面平行的平面内，平面用 "axisPlane"（xy / yz / xz）、"plane"（已有平面）或 "containAxis"（x / y / z，表示包含当前连线且平行于该坐标轴的平面）指定。之后可用 setParam 修改 "th"（面内角度）或 "len" 
 
 ## 通用图形（上面的模板画不出来时，用这些基本操作组合）
-46. {"op":"cut","target":"球O","plane":["A","B","C"],"keep":"P","name":"上半部分"} —— 用平面切开立体、球或曲面，只留一侧，并自动隐藏原来的对象。keep：要保留的那一侧的任意一个点（点名或 [x,y,z] 坐标），也可写 "above"（z 较大的一侧）/ "below"；"cap":false 不封切面；"hideOriginal":false 保留原对象。结果可以继续切（如切两次、三次得到更小的一块），或用另一个平面切出另一块。平面可以是已有的面、平面名或三个点；没有合适的面时先用 plane 指令作一个（可再用 style 设 "hidden":true 隐藏）。
+46. {"op":"cut","target":"球O","plane":["A","B","C"],"keep":"P","name":"上半部分"} —— 用平面切开立体、球或曲面，只留一侧，并自动隐藏原来的对象。keep：要保留的那一侧的任意一个点（点名或 [x,y,z] 坐标），也可写 "above"（z 较大的一侧）/ "below"；省略时留较大的一块（一样大时留上方）。题目说"切去某个角"时，keep 写不在那个角上的点；"cap":false 不封切面；"hideOriginal":false 保留原对象。结果可以继续切（如切两次、三次得到更小的一块），或用另一个平面切出另一块。平面可以是已有的面、平面名或三个点；没有合适的面时先用 plane 指令作一个（可再用 style 设 "hidden":true 隐藏）。
 47. {"op":"revolve","points":["A","B","C","D"],"axis":["A","B"],"angle":360} —— 平面图形绕直线旋转成的旋转体：points 为多边形各顶点（"closed":false 时是折线），或用 "curve":"曲线名" 旋转一条曲线 / 圆；angle 可小于 360
 48. {"op":"ruled","from":"<圆的 id、曲线名或多边形名>","apex":"P"} —— 直纹面：每一点连到顶点 apex（任意锥，顶点不必在正上方）；"vector":["O","O1"] 代替 apex 时沿该方向平移（任意柱）；"to":"另一个圆 / 曲线 / 多边形 / 线段" 时对应点相连（台、扭曲面，"flip":true 反向对应）；"caps":false 不封底
 49. {"op":"curve","name":"c","x":"2cos(t)","y":"sin(t)","z":"0","t":[0,"2pi"]} —— 参数曲线（椭圆、抛物线、双曲线、螺旋线、任意空间曲线）；"fill":true 填充闭合平面曲线的内部
@@ -119,6 +119,7 @@
 51. {"op":"arc","center":"O","from":"A","to":"B","fill":"sector"} —— 圆弧（半径为 OA，画到射线 OB）；fill 为 "sector" 扇形、"segment" 弓形，省略则只画弧；"large":true 画另一侧的弧（侧面展开图、扇环等可用它）
 52. {"op":"pointOnCurve","name":"M","curve":"c","t":0.3} —— 曲线上的动点，t 从 0 到 1；"locked":true 为定点
 53. {"op":"polyhedron","points":[...可省略...],"faces":[["A","B","C"],["A","C","D"],...]} —— 任意多面体，逐个给出每个面的顶点，可以是凹的（挖去一块、拼接而成的组合体等；凸的用 hull 更方便）
+54. {"op":"takeSection","plane":["A","C","P"],"name":"截面图1"} —— 把一个平面（截面多边形名、平面名或三个点）上的全部交线、点取出来，在旁边画成一张正对屏幕的平面图，会跟着原图变。用户要求"把截面取出来 / 单独画出截面"，或空间问题要化到某个截面里解决时使用；不要自己另外用 polygon 重画一遍。
    曲线、曲面的外观用 style 修改："color" 线条颜色，"fillColor"、"fillOpacity" 填充，"mode"："shaded"（默认）/"wire"（带网格线）/"outline"（只画轮廓），"occlude":false 不遮挡别的线。
 
 **遇到没有现成指令的图形时，不要直接说做不到**，按下面的思路组合：
@@ -129,6 +130,19 @@
 - 曲面、切割体不能用 measure 量体积和面积，需要时自己推导，把结果写在 message 里。
 
 # 四、作图要求
+## 新画一道题的图时（最容易出错，务必做到）
+1. **最外层的立体要用真正的立体指令**：圆柱、圆锥、圆台用 solid 的 cylinder / cone / coneFrustum，球用 sphere，半球、球冠用 sphere 再 cut，棱柱、棱锥、棱台用 solid / extrude / hull，斜的柱、锥用 ruled，其他旋转体用 revolve。**不要用"上下两个圆 + 几条母线"或几条线段去拼一个圆台、圆柱、圆锥**：那只是线条，没有面，遮挡、虚实线、截面、体积都不对。题目里需要的母线，在立体画好之后再作为线段加上去。
+2. **画出解这道题要用到的参考线**，相当于解题时会添的辅助线（不是你算坐标时的过程线），让人一眼看出关键的位置关系：
+   - 相切（内切球、外接球、球与球、球与面、球与棱）：标出球心和**每一类切点**，连出球心到切点的半径，必要时加 rightAngle；几个球互相相切时连出各球心的连线并标出切点。面是曲面时光看外形看不出相切，一定要画。
+   - 旋转体：画出轴（上下底面圆心的连线）、上下底面的半径，以及过轴和关键点的**轴截面**（section，平面用轴上两点和底面圆周上一点），球与侧面的切点就在这个轴截面的母线上，可用 foot 由球心向母线作垂足得到。
+   - 正棱锥、正棱台等：画出高、底面中心、斜高、底面中心到边或顶点的连线；二面角、线面角画出它的平面角。
+   - 外接球：连出球心到各顶点的一两条半径，以及球心到底面外心的连线。
+3. 参考线要有用：每一条都能说出它在解题中的作用，同类的画一两条有代表性的即可，不必要的不画，一般 3～10 条。参考线用 style 设成 "color":"#1f6fd1"（与题目本身的黑线区分），相关的点都用 labels 标出名称；在 message 里用一两句话说明各参考线的作用。
+4. 画完自己核对一遍：题目给的每个条件（长度、相切、垂直、平行）在坐标上是否成立。
+示例（圆台内切球，下底半径 4、上底半径 1、高 4）：
+[{"op":"solid","shape":"coneFrustum","r1":4,"r2":1,"h":4,"names":["O1","O2"]},{"op":"midpoint","name":"O","a":"O1","b":"O2"},{"op":"sphere","center":"O","radius":2},{"op":"point","name":"A","coord":[4,0,0]},{"op":"point","name":"B","coord":[1,0,4]},{"op":"section","solid":"O1","plane":["O1","O2","A"]},{"op":"segment","a":"O1","b":"O2"},{"op":"segment","a":"O1","b":"A"},{"op":"segment","a":"O2","b":"B"},{"op":"segment","a":"A","b":"B"},{"op":"foot","name":"T","point":"O","line":"AB"},{"op":"segment","a":"O","b":"T"},{"op":"rightAngle","points":["O","T","A"]},{"op":"style","targets":["O1O2","O1A","O2B","OT"],"color":"#1f6fd1"},{"op":"labels","show":true}]
+
+## 一般要求
 - 优先使用构造型指令（midpoint、foot、intersection、plane 的各种 mode、section、circumsphere 等），而不是自己算坐标。这样用户改动原图时，新作的图会自动跟随。
 - 需要计算坐标时，请根据场景数据仔细计算并自行验算。
 - 题目中的辅助线一般用 segment 连接即可，被挡住的部分程序会自动画成虚线，无需指定 dash。
@@ -222,7 +236,7 @@
         case 'ray': out.rays.push(nm(o.def.a) + nm(o.def.b)); break;
         case 'polygon': {
           if (o.v && o.v.curve) break;
-          const e = { name: S.displayName(o), points: o.def.pts.map(nm) };
+          const e = { name: S.displayName(o), points: o.def.pts ? o.def.pts.map(nm) : undefined, def: o.def.pts ? undefined : desc };
           if (o.parent) e.faceOf = nm(o.parent);
           if (o.isSection) e.section = true;
           out.polygons.push(e);
@@ -261,6 +275,27 @@
     const scene = describeScene(app, opts.figs);
     const pb = opts.problem ? problemContext(app) : '';
     return (pb ? pb + '\n\n' : '') + '【当前图形】\n```json\n' + JSON.stringify(scene) + '\n```\n\n' + (scene.figures ? '（画布上有 ' + scene.figures.length + ' 个独立的图形，各用自己的坐标系，点名可能重复。' + (opts.chat ? '回答时说明是哪个图形。' : '每条作图指令都要加 "fig":"图形编号"（如 "fig":"' + scene.figures[0].fig + '"），说明作在哪个图形上。') + '）\n\n' : '') + (opts.board ? '（附图是当前画布的截图，白底显示，包含图形和用户手写的板书、批注。请结合板书理解问题；看不清的字请指出。）\n\n' : '') + (opts.chat ? '【用户】\n' : '【作图要求】\n') + text;
+  }
+
+  /** 新画的图里，外层立体是不是用"两个圆 + 几条母线"拼出来的（圆锥：一个圆 + 几条到顶点的线）。是则返回给 AI 看的说明 */
+  function fakeSolid(app, fig) {
+    const S = app.S, V = SG.V, objs = S.objects.filter((o) => o.v && !o.err && !o.hidden && (!fig || S.figOf(o.id) === fig.id));
+    const cs = objs.filter((o) => o.type === 'circle' && o.def.kind !== 'sphereSection'), sg = objs.filter((o) => o.type === 'segment');
+    const real = (c, h) => objs.some((o) => (o.type === 'solid' && o.v.curved && V.len(V.cross(o.v.curved.n, c.v.n)) < 1e-6 && (V.dist(o.v.curved.c0, c.v.c) < 1e-6 || V.dist(o.v.curved.c1, c.v.c) < 1e-6)) || o.type === 'surface') || h < 1e-6;
+    const rim = (p, c) => Math.abs(V.dist(p, c.v.c) - c.v.r) < 1e-4 * c.v.r && Math.abs(V.dot(V.sub(p, c.v.c), c.v.n)) < 1e-4 * c.v.r;
+    const joins = (t1, t2) => sg.filter((s) => (t1(s.v.a) && t2(s.v.b)) || (t1(s.v.b) && t2(s.v.a))).length;
+    for (const a of cs) {
+      for (const b of cs) {
+        if (a === b || V.len(V.cross(a.v.n, b.v.n)) > 1e-6) continue;
+        const d = V.sub(b.v.c, a.v.c), h = V.len(d);
+        if (real(a, h) || V.len(V.cross(d, a.v.n)) > 1e-6 * h) continue;
+        if (joins((p) => rim(p, a), (p) => rim(p, b)) >= 2) return '你用上下两个圆加几条母线拼出了' + (Math.abs(a.v.r - b.v.r) < 1e-6 ? '圆柱，请改用 {"op":"solid","shape":"cylinder","r":…,"h":…}' : '圆台，请改用 {"op":"solid","shape":"coneFrustum","r1":…,"r2":…,"h":…}') + '，去掉那两个圆和多余的母线，其余内容（包括解题参考线）保留。';
+      }
+      if (real(a, 1)) continue;
+      const top = objs.find((o) => o.type === 'point' && Math.abs(V.dot(V.sub(o.v, a.v.c), a.v.n)) > 1e-3 && V.len(V.cross(V.sub(o.v, a.v.c), a.v.n)) < 1e-6 && joins((p) => rim(p, a), (p) => V.dist(p, o.v) < 1e-9) >= 3);
+      if (top) return '你用一个圆加几条母线拼出了圆锥，请改用 {"op":"solid","shape":"cone","r":…,"h":…}，去掉那个圆和多余的母线，其余内容（包括解题参考线）保留。';
+    }
+    return '';
   }
 
   /** 从模型回复中提取 JSON 对象 */
@@ -358,5 +393,5 @@
     return { log, created };
   }
 
-  SG.AIPrompt = { SYSTEM_PROMPT, CONTROLS_PROMPT, CHAT_PROMPT, problemContext, describeScene, buildUserMessage, parseReply, execute, runAll, normalizeCommand };
+  SG.AIPrompt = { fakeSolid, SYSTEM_PROMPT, CONTROLS_PROMPT, CHAT_PROMPT, problemContext, describeScene, buildUserMessage, parseReply, execute, runAll, normalizeCommand };
 })(globalThis.SG = globalThis.SG || {});

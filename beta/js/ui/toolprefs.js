@@ -13,7 +13,7 @@
     'extrudePrism', 'extrudeOblique', 'extrudePyramid', 'pyramidApex', 'extrudeFrustum', 'hull', // 由底面生成立体
     'circumSphere', 'inSphere', 'midSphere', 'circum4', 'sphereSolid',                           // 一个立体只有一个的球
     'fold',                                                                                      // 翻折
-    'cutKeep', 'revolveT', 'ruledCone', 'ruledCyl',                                              // 切开、旋转体、斜柱斜锥
+    'takeFlat', 'cutKeep', 'revolveT', 'ruledCone', 'ruledCyl',                                              // 切开、旋转体、斜柱斜锥
     'm_mVolume', 'm_mSurface', 'm_mSphereR',                                                     // 体积、表面积、球半径
   ]);
   const isOnce = (app, id) => { const v = (app.settings.once || {})[id]; return v == null ? DEF.has(id) : !!v; };

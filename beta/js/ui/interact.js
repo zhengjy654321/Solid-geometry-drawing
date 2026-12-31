@@ -144,7 +144,7 @@
     shortName(id) {
       const S = this.S, o = S.map.get(id);
       if (!o) return '';
-      const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '面', plane: '平面', circle: '圆', curve: '曲线', surface: '曲面', sphere: '球', solid: '立体', trace: '轨迹', mark: '标注', measure: '度量' }[o.type] || '';
+      const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '面', plane: '平面', circle: '圆', curve: '曲线', surface: '曲面', flat: '截面图', sphere: '球', solid: '立体', trace: '轨迹', mark: '标注', measure: '度量' }[o.type] || '';
       const pid = o.parent || (o.def && o.def.kind === 'solidVertex' ? o.def.solid : null);
       const par = pid && S.map.get(pid);
       return (typeName + ' ' + S.displayName(o)).trim() + (par ? '（' + S.displayName(par) + '）' : '');
@@ -177,6 +177,10 @@
       const figs = this.app.figs, near = !this.busy() && (figs.free() ? figs.nearest([x, y, x, y], true) : null);
       const fresh = !this.busy() && (this.app.work.kind !== 'ref' && figs.farAway(x, y) || (figs.multi && !figs.free()));
       if (near && !fresh) figs.setCur(near);
+      const fc = figs.multi && figs.cur();
+      if (fc && fc.flat && !noObj) { // 在截面图上画：吸附到它的点、线段端点
+        for (const o of figs.objects(fc.id)) if (o.type === 'flat') for (const p of SG.Flat.nodes(o)) { const z = this.cam.project(p); if (Math.hypot(z[0] - x, z[1] - y) < 10) return { kind: 'work', pos: p, text: '截面图上的点' }; }
+      }
       const wp = this.app.workPlane();
       let q = cam.rayPlane(x, y, wp);
       if (!q) return null;
@@ -583,6 +587,8 @@
       S.recompute();
       const bad = S.objects.find((o) => o.err && !old.has(o.id));
       if (bad) throw new Error(bad.err);
+      const F = (id) => S.fig(S.figOf(id));
+      if (S.figs.some((f) => f.flat)) for (const o of S.objects) if (!old.has(o.id)) { const fs = [...new Set(S.deps(o).map(F).filter(Boolean))]; if (fs.length > 1 && fs.some((f) => f.flat)) throw new Error('截面图是单独的平面图，不能和立体图形连在一起'); }
       return res;
     }
     runTool() {
@@ -602,6 +608,7 @@
         const id = Array.isArray(res) ? res[0] : res;
         if (this.S.map.has(id) && this.toolId !== 'point') this.app.select(id);
       }
+      if (t.after) t.after(this.app, args, o, res);
       this.ran = true;
       this.updateStatus();
     }
@@ -712,7 +719,7 @@
       if (!o) return '';
       const S = this.S;
       const nm = S.displayName(o);
-      const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '面', plane: '平面', circle: '圆', curve: '曲线', surface: '曲面', sphere: '球', solid: '立体', trace: '轨迹', mark: '标注' }[o.type] || '';
+      const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '面', plane: '平面', circle: '圆', curve: '曲线', surface: '曲面', flat: '截面图', sphere: '球', solid: '立体', trace: '轨迹', mark: '标注' }[o.type] || '';
       let s = typeName + ' ' + nm;
       if (o.type === 'segment' && o.v) s += '，长 ' + SG.Exact.fmtNum(V.dist(o.v.a, o.v.b), 3);
       if (o.type === 'point' && o.v) s += ' (' + S.localPt(o).map((v) => SG.Exact.fmtNum(v, 2)).join(', ') + ')';
@@ -969,7 +976,15 @@
           return;
         }
         if (d.kind === 'rotate') {
-          if (!d.go) { d.go = true; if (this.down) this.app.figs.focus(this.down.x, this.down.y); } // 手按在哪个图形上，就转哪个；转的过程中不再换
+          if (!d.go) {
+            d.go = true;
+            const F = this.app.figs, id = this.down && F.pick(this.down.x, this.down.y), f = id && F.S.fig(id);
+            if (f && f.flat) { // 截面图不能转，拖动就是挪位置
+              Object.assign(d, { kind: 'fig', id, snap: this.app.snapshot(), p0: F.centers().find(([i]) => i === id)[1], sx: this.down.x, sy: this.down.y });
+              F.flash(id);
+            } else if (id) F.setCur(id);
+          }
+          if (d.kind === 'fig') { this.moveFig(d, x, y); return; } // 手按在哪个图形上，就转哪个；转的过程中不再换
           let dx = x - d.x, dy = y - d.y;
           // 方向锁定：先判断这一下主要是横向还是竖向滑动，之后只按该方向旋转
           if (this.app.rotLockOn()) {
@@ -983,6 +998,8 @@
           }
           d.x = x; d.y = y;
           this.app.rotateView(-dx * 0.4, dy * 0.4);
+        } else if (d.kind === 'fig') {
+          this.moveFig(d, x, y);
         } else if (d.kind === 'pan') {
           this.cam.panX += x - d.x; this.cam.panY += y - d.y;
           d.x = x; d.y = y;
@@ -1013,6 +1030,7 @@
         this.drag = null;
         this.down = null;
         if (d && d.kind === 'point' && !d.pending) { this.drag = d; this.endDrag(); return; }
+        if (d && d.kind === 'fig') { this.app.pushUndo(d.snap); this.app.afterChange(); return; }
         if (d && d.kind === 'lasso') { this.app.preview = []; if (d.pts.length > 3) this.lassoSelect(d.pts, d.add); else this.clickSelect(x, y, e); return; }
         if (d && d.kind === 'label') {
           if (d.moved) { this.app.pushUndo(d.snap); this.app.afterChange(); }
@@ -1046,6 +1064,7 @@
 
       window.addEventListener('keydown', (e) => this.onKey(e));
     }
+    moveFig(d, x, y) { this.app.figs.settle(); this.app.figs.keep([[d.id, [d.p0[0] + x - d.sx, d.p0[1] + y - d.sy]]]); this.app.render(); }
     zoomAt(x, y, f) {
       const cam = this.cam;
       const ns = Math.max(3, Math.min(2000, cam.scale * f));
@@ -1073,6 +1092,7 @@
         }
         case 'curve': return v.runs.flat();
         case 'surface': return v.P;
+        case 'flat': { const { pos: p, data: d } = v; return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [p[0] + (a * d.w) / 2, p[1] + (b * d.h) / 2, p[2]]); }
         case 'measure': return v.at ? [v.at] : [];
         case 'mark': return v.p ? [v.p] : v.o ? [v.o] : [];
         default: return [];

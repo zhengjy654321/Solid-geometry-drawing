@@ -151,8 +151,8 @@
       if (!F.multi) return [];
       const t = (this.targets || []).filter((id) => this.app.S.fig(id));
       if (t.length) return t;
-      const c = F.cur();
-      return c ? [c.id] : [];
+      const c = F.cur(), g = c && F.source(c.id); // 正在看截面图时，问的是它的原图
+      return g ? [g.id] : [];
     }
     syncFigs() {
       const F = this.app.figs, S = this.app.S;
@@ -164,17 +164,17 @@
       row.innerHTML = '';
       row.append(h('span', { class: 'lb' }, '正在问：'));
       if (!S.objects.length) { row.append(h('span', { class: 'lb' }, '（画布是空的）')); return; }
-      if (!F.multi || F.list.length < 2) { row.append(h('span', { class: 'one' }, (F.multi ? F.name(F.list[0].id) : F.nameOf(S.objects)))); return; }
+      if (!F.multi || F.list.filter((f) => !f.flat).length < 2) { row.append(h('span', { class: 'one' }, (F.multi ? F.name((F.list.find((f) => !f.flat) || F.list[0]).id) : F.nameOf(S.objects)))); return; }
       const chip = (label, active, title, fn) => h('button', { class: active ? 'on' : '', title, onclick: fn }, label);
       row.append(chip('自动', !this.targets, '跟着你最近操作的图形走', () => { this.targets = null; this.flashFigs(this.figIds()); this.syncFigs(); }));
-      F.list.forEach((f, i) => row.append(chip((on.includes(f.id) ? '✓ ' : '') + '图' + (i + 1) + ' ' + F.name(f.id) + (f.pin ? ' 🔒' : ''), on.includes(f.id), '点一下选上 / 去掉，可以选多个', () => {
+      F.list.forEach((f, i) => f.flat || row.append(chip((on.includes(f.id) ? '✓ ' : '') + '图' + (i + 1) + ' ' + F.name(f.id) + (f.pin ? ' 🔒' : ''), on.includes(f.id), '点一下选上 / 去掉，可以选多个', () => {
         const t = new Set(this.targets || []);
         if (t.has(f.id)) t.delete(f.id); else t.add(f.id);
         this.targets = t.size ? S.figs.filter((x) => t.has(x.id)).map((x) => x.id) : null;
         this.flashFigs(this.figIds());
         this.syncFigs();
       })));
-      row.append(chip('全选', on.length === F.list.length, '同时问全部图形', () => { this.targets = F.list.map((f) => f.id); this.flashFigs(this.targets); this.syncFigs(); }));
+      row.append(chip('全选', on.length === F.list.filter((f) => !f.flat).length, '同时问全部图形', () => { this.targets = F.list.filter((f) => !f.flat).map((f) => f.id); this.flashFigs(this.targets); this.syncFigs(); }));
     }
     /** 在画布上闪一下选中的图形 */
     flashFigs(ids) {

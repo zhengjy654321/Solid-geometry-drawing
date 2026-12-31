@@ -213,12 +213,19 @@
       }, true));
     }
     if (app.figs.multi) {
-      const fs = [...new Set(sel.map((o) => S.figOf(o.id)).filter((f) => f && !S.fig(f).pin))];
+      const fs = [...new Set(sel.map((o) => S.figOf(o.id)).filter((f) => f && !S.fig(f).pin && !S.fig(f).flat))];
       if (fs.length > 1) add('合成一个图形（一起转）', run('合成一个图形', () => () => { app.figs.merge(fs); }, true));
       else if (fs.length === 1) {
         const part = app.figs.parts(fs[0]).filter((p) => p.some((o) => sel.includes(o)));
         if (part.length && part.flat().some((o) => o.type === 'solid' || o.type === 'polygon' || o.type === 'surface' || o.type === 'sphere') && part.flat().length < app.figs.objects(fs[0]).length) add('单独成一个图形（各转各的）', run('拆开图形', () => () => { app.figs.split(part.flat()); }, true));
       }
+    }
+    const takeRef = n === 1 && (sel[0].type === 'polygon' || sel[0].type === 'plane' || sel[0].type === 'circle' ? sel[0].id : sel[0].def.kind === 'cut' ? sel[0].def.plane : null);
+    if (takeRef) add('取出截面图', () => app.figs.takeFlat(takeRef));
+    if (n === 1 && sel[0].type === 'flat') {
+      const o = sel[0];
+      add(o.def.lock ? '🔗 跟着原图变' : '📌 锁定内容（原图变它不变）', run('截面图', () => () => { o.def.lock = !o.def.lock; }, true));
+      add(o.style.label === false ? '显示字母' : '隐藏字母', run('字母', () => () => { o.style.label = o.style.label === false; }, true));
     }
     if (n === 1 && sel[0].def.kind === 'cut') add('换成另一侧', run('换一侧', () => () => { sel[0].def.side = -sel[0].def.side; }, true));
     if (n === 1 && sel[0].type === 'curve') add('曲线上的动点', run('动点', exec({ op: 'pointOnCurve', curve: sel[0].id, t: 0.3 })));
@@ -226,7 +233,7 @@
       const o = sel[0], f = S.fig(S.figOf(o.id)), on = f && f.pivot === o.id;
       add(on ? '恢复默认旋转中心' : '设为旋转中心', () => { app.figs.setPivot(on ? null : o.id); UI.toast(on ? '旋转中心已恢复为图形正中' : '现在这个图形绕点 ' + o.name + ' 旋转', 'ok'); });
     }
-    add('🔒 锁定', () => { app.figs.ensure(); const f = [...new Set(sel.map((o) => S.figOf(o.id)).filter(Boolean))]; app.figs.setPin(f, true); UI.toast('已锁定：点不中，也转不动。点图形左上角的 🔒 可以解锁', 'ok'); });
+    add(n === 1 && sel[0].type === 'flat' ? '🔒 锁定位置' : '🔒 锁定', () => { app.figs.ensure(); const f = [...new Set(sel.map((o) => S.figOf(o.id)).filter(Boolean))]; app.figs.setPin(f, true); UI.toast('已锁定：点不中，也转不动。点图形左上角的 🔒 可以解锁', 'ok'); });
     add('隐藏', run('隐藏', () => () => { for (const o of sel) o.hidden = true; app.sel = []; }, true));
     add('删除', run('删除', () => () => { S.remove(ids(sel)); }, true), 'danger');
     return A;

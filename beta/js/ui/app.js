@@ -86,6 +86,7 @@
     // ------------------------------------------------------------ 修改与撤销
     snapshot() { this.figs.stash(); const j = this.S.toJSON(); if (this.ink) j.inkV = this.ink.version(); return JSON.stringify(j); }
     restore(snap) {
+      this.C.flats = [];
       const j = JSON.parse(snap), views = this.figs.keepViews();
       this.S.load(j); this.markSeen(); this.S.recompute();
       if (this.ink && j.inkV != null) this.ink.restore(j.inkV);
@@ -285,6 +286,7 @@
         if (!o.v || o.hidden) continue;
         if (o.type === 'point') add(o.v);
         if (o.type === 'sphere') add(o.v.c, o.v.r);
+        if (o.type === 'flat') { const { pos: p, data: d } = o.v; add([p[0] - d.w / 2, p[1] - d.h / 2, p[2]]); add([p[0] + d.w / 2, p[1] + d.h / 2, p[2]]); }
         if (o.type === 'curve') for (const r of o.v.runs) r.forEach((p, i) => { if (i % 4 === 0 || i === r.length - 1) add(p); });
         if (o.type === 'surface') o.v.P.forEach((p, i) => { if (i % 3 === 0) add(p); });
         if (o.type === 'solid' && o.v.curved) { const c = o.v.curved; add(c.c0, c.r1); add(c.c1, Math.max(c.r2, 0.01)); }
@@ -347,7 +349,7 @@
       this.S.recompute();
       let min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
       const add = (p, r) => { r = r || 0; for (let i = 0; i < 3; i++) { min[i] = Math.min(min[i], p[i] - r); max[i] = Math.max(max[i], p[i] + r); } };
-      this.eachExtent(this.S.objects, add);
+      this.eachExtent(this.S.objects.filter((o) => !(this.S.fig(this.S.figOf(o.id)) || {}).flat), add);
       if (!isFinite(min[0])) { min = [-2, -2, 0]; max = [2, 2, 2]; }
       if (rect) { // 放进屏幕上指定的区域
         const W = this.canvas.clientWidth, H = this.canvas.clientHeight;

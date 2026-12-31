@@ -284,7 +284,7 @@
         messages.push({ role: 'assistant', content: res.content });
         try {
           const data = SG.AIPrompt.parseReply(res.content);
-          buildFromData(app, info, data, this.images, this.useFig.checked);
+          buildFromData(app, info, data, this.images, this.useFig.checked, attempt === 0);
           app.fileName = null;
           addHistory(app, info);
           this.close();
@@ -301,7 +301,7 @@
   }
 
   /** 清空画布，执行 AI 的作图指令，建立题目面板（任何一条指令失败则整体回滚并抛出错误） */
-  function buildFromData(app, info, data, images, useFig) {
+  function buildFromData(app, info, data, images, useFig, strict) {
     const cmds = data.commands;
     if (!Array.isArray(cmds) || !cmds.length) throw new Error('AI 没有给出作图指令');
     const snap = app.snapshot();
@@ -317,6 +317,8 @@
           if (bad.length) throw new Error(bad.map((o) => S.displayName(o) + '：' + o.err).join('；'));
         } catch (e) { throw new Error('第 ' + (i + 1) + ' 条指令 ' + JSON.stringify(c) + ' 失败：' + e.message); }
       });
+      const fake = strict ? SG.AIPrompt.fakeSolid(app) : '';
+      if (fake) throw new Error(fake);
       for (const o of S.objects) if (o.type === 'point' && !o.hidden) o.style.label = true;
     } catch (e) {
       app.restore(snap);

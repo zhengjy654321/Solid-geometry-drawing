@@ -40,7 +40,7 @@
     points(list) {
       if (typeof list === 'string') {
         const o = this.S.get(list);
-        if (o && o.type === 'polygon') return o.def.pts.slice();
+        if (o && o.type === 'polygon' && o.def.pts) return o.def.pts.slice();
         if (o && o.type === 'solid') return (o.verts || []).slice();
         list = splitNames(list);
       }
@@ -91,7 +91,7 @@
     }
     findPolygon(ids) {
       const set = new Set(ids);
-      return this.S.objects.find((o) => o.type === 'polygon' && o.def.pts.length === ids.length && o.def.pts.every((p) => set.has(p)));
+      return this.S.objects.find((o) => o.type === 'polygon' && o.def.pts && o.def.pts.length === ids.length && o.def.pts.every((p) => set.has(p)));
     }
     findSegment(a, b) {
       return this.S.objects.find((o) => LINE_TYPES.has(o.type) && ((o.def.a === a && o.def.b === b) || (o.def.a === b && o.def.b === a)));
@@ -330,7 +330,7 @@
       let base;
       if (c.base && !Array.isArray(c.base)) {
         const o = this.S.get(c.base);
-        base = o && o.type === 'polygon' ? o.def.pts.slice() : this.points(c.base);
+        base = o && o.type === 'polygon' && o.def.pts ? o.def.pts.slice() : this.points(c.base);
       } else base = this.points(c.base);
       if (base.length < 3) err('底面至少需要 3 个点');
       const mode = c.mode || 'prism';
@@ -516,7 +516,7 @@
       let region;
       if (c.face) {
         const f = S.get(c.face);
-        region = f && f.type === 'polygon' ? f.def.pts.slice() : this.points(c.face);
+        region = f && f.type === 'polygon' && f.def.pts ? f.def.pts.slice() : this.points(c.face);
       } else region = this.points(c.moving || c.points);
       S.recompute();
       const A = S.ctx.pt(a), B = S.ctx.pt(b);
@@ -579,7 +579,7 @@
       // 拆分跨越折痕的多边形
       for (const o of S.objects.slice()) {
         if (o.type !== 'polygon') continue;
-        const p = o.def.pts;
+        const p = o.def.pts || [];
         const ia = p.indexOf(a), ib = p.indexOf(b);
         if (ia < 0 || ib < 0 || Math.abs(ia - ib) === 1 || Math.abs(ia - ib) === p.length - 1) continue;
         const moving = (id) => cand.has(id) || Array.from(cand).some((x) => S.ancestors(id).has(x));

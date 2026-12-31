@@ -606,7 +606,7 @@
       const nm = (id) => { const x = this.map.get(id); return x ? x.name || '?' : '?'; };
       switch (o.type) {
         case 'segment': case 'line': case 'ray': return nm(o.def.a) + nm(o.def.b);
-        case 'polygon': return o.def.pts.map(nm).join('');
+        case 'polygon': return o.def.pts ? o.def.pts.map(nm).join('') : '截面'; // 旋转体的截面没有顶点
         case 'sphere': {
           const c = this.objects.find((x) => x.type === 'point' && x.def.kind === 'sphereCenter' && x.def.sphere === o.id);
           const cn = o.def.center ? nm(o.def.center) : c ? c.name : '';
@@ -813,7 +813,7 @@
           for (const k of Object.keys(o)) if (k !== 'v' && k !== 'err' && k[0] !== '_') r[k] = o[k];
           return JSON.parse(JSON.stringify(r));
         }),
-        figs: this.figs.length ? this.figs.map((f) => ({ id: f.id, c: f.c.slice(), T: f.T.slice(), pin: f.pin, view: f.view, work: f.work, pivot: f.pivot })) : undefined,
+        figs: this.figs.length ? this.figs.map((f) => ({ id: f.id, c: f.c.slice(), T: f.T.slice(), pin: f.pin, flat: f.flat, view: f.view, work: f.work, pivot: f.pivot })) : undefined,
         figCur: this.figs.length ? this.figCur : undefined,
         figView: this.figs.length ? this.figView : undefined,
       };
@@ -823,7 +823,7 @@
       for (const o of json.objects || []) this.add(o);
       this.figs = (json.figs || []).map((f) => {
         const g = { id: f.id, c: f.c.slice(), T: f.T.slice() };
-        for (const k of ['pin', 'view', 'work', 'pivot']) if (f[k]) g[k] = f[k];
+        for (const k of ['pin', 'flat', 'view', 'work', 'pivot']) if (f[k]) g[k] = f[k];
         return g;
       });
       this.figCur = json.figCur || null;
