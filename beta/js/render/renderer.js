@@ -513,6 +513,7 @@
 
     // ---------------------------------------------- 预览（工具绘制过程中）
     for (const pv of ui.preview || []) {
+      if (pv.type === 'lasso') { dl.over.push({ k: 'poly', pts: pv.pts, fill: HL.sel, alpha: 0.08 }); dl.over.push({ k: 'path', pts: pv.pts.concat([pv.pts[0]]), color: HL.sel, width: 1.4, dash: [5, 4] }); }
       if (pv.type === 'seg') dl.over.push({ k: 'path', pts: [P2(pv.a), P2(pv.b)], color: HL.pick, width: 1.4, dash: [4, 3] });
       if (pv.type === 'poly') dl.over.push({ k: 'poly', pts: pv.pts.map(P2), fill: HL.pick, alpha: 0.12 });
       if (pv.type === 'point') { const p = P2(pv.p); dl.over.push({ k: 'dot', x: p[0], y: p[1], r: 4.5, fill: '#fff', stroke: HL.pick, sw: 2 }); }

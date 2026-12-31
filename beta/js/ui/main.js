@@ -45,6 +45,8 @@
       const b = h('button', { class: 'cat' + (active ? ' active' : '') + (c.tools.length === 1 && !c.sub ? ' single' : ''), title: c.label, html: '<svg viewBox="0 0 24 24">' + SG.Tools.ICONS[c.id] + '</svg><span>' + c.label + '</span>' });
       b.addEventListener('click', (e) => {
         e.stopPropagation();
+        // 选择：先切到选择；已经在选择时再点，展开圈选等更多方式
+        if (c.id === 'select' && (app.ink.on || ui.toolId !== 'select')) { app.ink.setOn(false); ui.setTool('select'); closeFly(); return; }
         if (c.tools.length === 1 && !c.sub) { ui.setTool(c.tools[0]); closeFly(); return; }
         if (flyCat === c.id) { closeFly(); return; }
         openFly(c, b);
@@ -246,6 +248,7 @@
     liveT = now;
     if (curTab() === 'measures') SG.Panels.renderMeasures(app);
   });
+  app.ink.syncBar(); // 常驻的画笔工具条
   app.on('tool', () => { buildToolbar(); buildToolOpts(); SG.Quick.render(app); });
   app.on('pen', () => { buildToolbar(); SG.Quick.render(app); welcome(); });
   app.on('ink', () => welcome());

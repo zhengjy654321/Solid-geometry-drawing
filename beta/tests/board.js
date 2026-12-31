@@ -39,6 +39,62 @@ const shots = process.argv[2];
   assert.strictEqual(await ev(() => SG.app.ink.tint(SG.app.ink.strokes[0].c)), '#ffffff', '黑色笔在黑板上是白色');
   if (shots) await page.screenshot({ path: shots + '/c1.png' });
 
+  step('黑板下每个二级菜单、工具条的字都看得清');
+  // 逐个检查可见文字与实际底色的对比度
+  const faint = (sel) => ev((sel) => {
+    const parse = (c) => { const m = c.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m[3] == null ? 1 : m[3]]; };
+    const over = (t, u) => t.slice(0, 3).map((x, i) => x * t[3] + u[i] * (1 - t[3]));
+    const out = [];
+    for (const root of document.querySelectorAll(sel)) for (const e of [root, ...root.querySelectorAll('*')]) {
+      if (!e.offsetWidth || e.disabled || ![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+      const chain = []; for (let x = e; x && x.id !== 'stage' && x.id !== 'main'; x = x.parentElement) chain.unshift(getComputedStyle(x));
+      if (chain.some((c) => c.backgroundImage !== 'none')) continue;
+      let bg = [31, 77, 58]; for (const c of chain) bg = over(parse(c.backgroundColor), bg);
+      const fg = over(parse(getComputedStyle(e).color), bg), r = SG.Board.contrast('rgb(' + fg.map(Math.round) + ')', 'rgb(' + bg.map(Math.round) + ')');
+      if (r < 3.4) out.push(e.textContent.trim().slice(0, 14) + ' ' + r.toFixed(1));
+    }
+    return out;
+  }, sel);
+  assert.deepStrictEqual(await faint('#toolbar, #penbar, #boardbar, #viewctl, #toolopts'), []);
+  for (const t of ['点', '线', '面', '平面图形', '立体', '球与圆', '截面折叠', '度量', '标注轨迹']) { await page.click(`#toolbar .cat[title="${t}"]`); assert.deepStrictEqual(await faint('#flyout'), [], t); if (t === '面' && shots) await page.screenshot({ path: shots + '/d1.png' }); }
+  await page.click('#flyout .tool >> nth=0'); await wait(); assert.deepStrictEqual(await faint('#toolopts, #status'), []); await page.keyboard.press('Escape');
+  await page.click('#toolopts .wp .dd-toggle'); assert.deepStrictEqual(await faint('#toolopts'), []); await page.click('#toolopts .wp .dd-toggle');
+
+  step('右侧 AI 面板有叉，点了就收起');
+  await page.click('#boardbar button:text-is("✦ AI 面板")'); assert.ok(await page.isVisible('#side'));
+  if (shots) await page.screenshot({ path: shots + '/d2.png' });
+  await page.click('#side .side-close'); assert.ok(!(await page.isVisible('#side')));
+
+  step('画笔工具条的图钉：用别的工具时也留在下面，点"笔"直接接着写');
+  await page.keyboard.press('b'); await page.click('#penbar button.dock');
+  await page.click('#toolbar .cat[title="文字"]');
+  assert.ok(await page.isVisible('#penbar') && !(await ev(() => SG.app.ink.on)) && await page.locator('#penbar button.on:not(.dock)').count() === 0, '摆着但没有选中');
+  assert.strictEqual(await ev(() => SG.app.ui.toolId), 'text');
+  if (shots) await page.screenshot({ path: shots + '/d3.png' });
+  await btn('✎ 笔'); assert.ok(await ev(() => SG.app.ink.on && SG.app.ink.o.tool === 'pen' && SG.app.ui.toolId === 'select'));
+  await page.click('#toolbar .cat[title="选择"]'); assert.ok(await page.isVisible('#penbar'));
+  await page.click('#penbar button.dock'); assert.ok(!(await page.isVisible('#penbar')), '取消常驻后收起');
+
+  step('左侧"选择"里的圈选：选中整个图形的全部对象，可按类型筛选，可固定 / 解锁');
+  await page.click('#toolbar .cat[title="选择"]'); await page.click('#flyout .tool:has-text("圈选")');
+  let bx = await box(); await line(around(bx, 25));
+  const got = await ev(() => { const S = SG.app.S, r = {}; for (const id of SG.app.sel) { const t = S.map.get(id).type; r[t] = (r[t] || 0) + 1; } return [r, S.objects.length, SG.app.sel.length, SG.app.ui.toolId]; });
+  assert.deepStrictEqual(got[0], { solid: 1, point: 9, polygon: 6, segment: 13 }); assert.strictEqual(got[1], got[2]); assert.strictEqual(got[3], 'select');
+  if (shots) await page.screenshot({ path: shots + '/d4.png' });
+  await page.click('#quickbar button:has-text("固定到二维")'); await wait(); assert.ok(await ev(() => SG.app.figs.list[0].pin && !SG.app.sel.length));
+  await page.click('#toolbar .cat[title="选择"]'); await page.click('#flyout .tool:has-text("圈选")'); await line(around(bx, 25));
+  await page.click('#quickbar button:has-text("解锁")'); await wait(); assert.ok(await ev(() => !SG.app.figs.list[0].pin));
+  await ev(() => SG.app.ui.setTool('lassoSel')); await page.click('#toolopts .opt:has-text("面") input[type=checkbox] >> nth=0'); 
+  await ev(() => { const o = SG.app.ui.opts.lassoSel; o.pt = true; o.ln = o.fc = o.sd = false; }); await line(around(bx, 25));
+  assert.ok(await ev(() => SG.app.sel.length === 9 && SG.app.selected().every((o) => o.type === 'point')), '只圈点');
+  const am = await ev(() => { const S = SG.app.S; return [S.get('A').v, S.get('A1').v].map((p) => SG.app.cam.project(p)); });
+  await ev(() => { const o = SG.app.ui.opts.lassoSel; o.ln = o.fc = o.sd = true; SG.app.ui.setTool('lassoSel'); });
+  await line(around([Math.min(am[0][0], am[1][0]), Math.min(am[0][1], am[1][1]), Math.max(am[0][0], am[1][0]), Math.max(am[0][1], am[1][1])], 15));
+  assert.deepStrictEqual(await ev(() => SG.app.selected().map((o) => SG.app.S.displayName(o)).sort()), ['A', 'A1', 'AA1'], '只碰到边的不算');
+  await page.click('#toolbar .cat[title="选择"]'); await page.click('#flyout .tool:has-text("全部固定")'); assert.ok(await ev(() => SG.app.figs.list.every((f) => f.pin)));
+  await page.click('#toolbar .cat[title="选择"]'); await page.click('#flyout .tool:has-text("全部解锁")'); assert.ok(await ev(() => SG.app.figs.list.every((f) => !f.pin)));
+  await page.keyboard.press('Escape'); await page.keyboard.press('b'); await wait();
+
   step('板面设置；导出默认白底；浅色板面用深色线');
   await page.click('#boardbar button:text-is("⚙ 板面")'); assert.ok(await page.isVisible('.bd-set'));
   if (shots) await page.screenshot({ path: shots + '/c2.png' });

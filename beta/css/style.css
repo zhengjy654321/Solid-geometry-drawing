@@ -449,7 +449,7 @@ html.native body { padding-top: env(safe-area-inset-top, 0px); box-sizing: borde
 #penbar button.dot.on { box-shadow: 0 0 0 2.5px var(--accent); }
 #penbar .sep { width: 1px; height: 20px; background: var(--line); }
 #penbar .tip { color: var(--muted); font-size: 13px; padding: 5px; }
-@media (max-width: 700px) { #penbar { right: 10px; bottom: auto; top: 46px; } body.pen-on #pickbar { top: 230px; } #penbar button { padding: 6px 8px; font-size: 13px; } }
+@media (max-width: 700px) { #penbar { right: 10px; bottom: auto; top: 46px; } body.pen-vis #pickbar { top: 230px; } #penbar button { padding: 6px 8px; font-size: 13px; } }
 /* 画笔中的"选择"：快捷操作、摇杆让到工具条上方 */
 @media (min-width: 701px) { body.pen-hand #quickbar, body.pen-hand #joystick { bottom: 104px; } }
 /* AI 笔 */
@@ -494,7 +494,7 @@ body.board .figpin { opacity: .8; }
 @media (min-width: 701px) { body.board.pen-hand #quickbar, body.board.pen-hand #joystick { bottom: 70px; } }
 @media (max-width: 1000px) { body.board #toolopts { top: 92px; max-width: calc(100% - 20px); } body.board #penbar { top: auto; bottom: 8px; } body.board #zoomctl { display: none; } body.board #viewctl { bottom: 210px; } body.board #aibox, body.board #aipill { bottom: 150px; } }
 /* 深色板面时，浮动的工具条也用深色 */
-body.board-dark :is(#toolbar, #flyout, #penbar, #quickbar, #pickbar, #viewctl, #boardbar, #status, #aipill, #toolopts .opt) { --panel: #12291f; --line: rgba(255,255,255,.18); --text: #edf5f0; --muted: #a9c0b5; --accent: #3f8fea; --accent-soft: rgba(255,255,255,.14); --danger: #ff9b85; background: rgba(14,34,26,.92); color: var(--text); border-color: var(--line); }
+body.board-dark :is(#toolbar, #flyout, #penbar, #quickbar, #pickbar, #viewctl, #boardbar, #status, #aipill, #toolopts .opt) { --panel: #12291f; --line: rgba(255,255,255,.18); --text: #edf5f0; --muted: #a9c0b5; --accent: #2f7ddb; --accent-soft: rgba(255,255,255,.14); --danger: #ff9b85; background: rgba(14,34,26,.92); color: var(--text); border-color: var(--line); }
 body.board-dark #toolbar .cat.active { border-color: rgba(255,255,255,.35); }
 body.board-dark #toolbar .cat.active span { color: #fff; }
 body.board-dark :is(#penbar, #quickbar, #pickbar, #viewctl, #toolopts .opt) :is(button, select, input):not(.dot):not(.go):not(.on):not(.vc-head) { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.2); color: inherit; }
@@ -512,3 +512,14 @@ body.board-dark #toolopts .opt .dd-menu { background: #12291f; }
 .bd-cs { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; } .bd-cs .sw { min-width: 32px; height: 32px; border: 1px solid #b8c2cc; border-radius: 7px; background: #fff; } .bd-cs .sw.on { outline: 3px solid var(--accent); outline-offset: 1px; } .bd-cs input[type=color] { width: 40px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 7px; }
 .bd-chk { display: block; margin: 10px 0; }
 body.board-dark #toolopts .wp > span { color: var(--muted) !important; }
+/* 画笔工具条的常驻图钉 */
+#penbar button.dock { padding: 6px 7px; filter: grayscale(1); opacity: .75; }
+#penbar button.dock.on { filter: none; opacity: 1; background: var(--accent-soft); border-color: var(--accent); }
+body.board.pen-vis:not(.pen-on) #status { bottom: 66px; }
+@media (min-width: 701px) { body.board.pen-hand:not(.pen-on) #quickbar, body.board.pen-hand:not(.pen-on) #joystick { bottom: 104px; } }
+/* 黑板模式：右侧面板带关闭按钮；二级菜单里的按钮也用深色 */
+body.board #side .tabs .side-close { display: block; margin-left: auto; padding: 6px 12px; font-size: 16px; font-weight: 700; color: var(--danger); }
+body.board-dark #flyout :is(.btnrow button, input, select) { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.25); color: var(--text); }
+body.board-dark #penbar button.dock.on { background: rgba(255,255,255,.25); border-color: #fff; }
+body.board-dark #flyout { background: #10261d; }
+body.board-dark #status span[style*="#888"] { color: #a9c0b5 !important; }

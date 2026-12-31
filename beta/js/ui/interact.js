@@ -40,6 +40,7 @@
       if (!t) return;
       if (t.action) { t.activate(this.app); return; }
       this.toolId = id;
+      this.pinSel = [];
       this.clearLayer();
       this.reset();
       if (id !== 'select' && this.app.sel.length) this.app.select([]);
@@ -479,7 +480,8 @@
       if (this.app.ink && this.app.ink.on && !this.app.ink.hand) { this.app.emit('status', '<b>画笔</b>：单指或笔书写，双指缩放、平移；鼠标右键拖动可旋转图形，想用手旋转、选对象就点"选择"（V），继续写点"笔"（B）。Esc 退出'); return; }
       const t = this.tool;
       let s;
-      if (!t || this.toolId === 'select') {
+      if (this.toolId === 'lassoSel') s = '<b>圈选</b>：按住拖动画一个圈，选中圈里的全部对象（按住 Shift 加选）；上方可以勾选要圈哪几类。Esc 取消';
+      else if (!t || this.toolId === 'select') {
         const n = this.app.sel.length;
         s = n ? '已选择 ' + n + ' 个对象。' + (this.multi ? '多选已打开：单击对象加入或去掉；' : '点"多选"或 Shift+单击 可多选；') + '长按（右键）列出这里的全部对象；Delete 删除；Esc 取消选择' : (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? '点按选择对象，拖动蓝色动点；单指拖动空白处旋转，双指捏合缩放、双指拖动平移；右下角"视角"可精确转动' : '单击选择对象，拖动蓝色动点；拖动空白处旋转，右键拖动也可旋转，Shift+拖动平移，滚轮缩放');
       } else if (t.variadic) {
@@ -741,6 +743,7 @@
             const d = this.drag;
             cancelLong();
             if (d && d.kind === 'point' && !d.pending) this.endDrag();
+            if (d && d.kind === 'lasso') this.app.preview = [];
             this.drag = Object.assign({ kind: 'pinch' }, pinchState());
             this.down = null;
             return;
@@ -748,6 +751,7 @@
         }
         this.down = { x, y, button: e.button, shift: e.shiftKey, t: Date.now(), moved: false };
         cancelLong();
+        if (e.button === 0 && this.toolId === 'lassoSel') { this.drag = { kind: 'lasso', pts: [[x, y]], add: e.shiftKey }; return; }
         if (e.button === 0 && !e.shiftKey) {
           // 长按：弹出这里的全部对象
           const down = this.down, cx = e.clientX, cy = e.clientY;
@@ -795,6 +799,13 @@
         if (!d) { this.hoverAt(x, y, e); return; }
         if (d.pending && !(this.down && this.down.moved)) return;
         d.pending = false;
+        if (d.kind === 'lasso') {
+          const l = d.pts[d.pts.length - 1];
+          if (Math.hypot(x - l[0], y - l[1]) > 2) d.pts.push([x, y]);
+          this.app.preview = [{ type: 'lasso', pts: d.pts }];
+          this.app.render();
+          return;
+        }
         if (d.kind === 'rotate') {
           let dx = x - d.x, dy = y - d.y;
           const cam = this.cam;
@@ -844,6 +855,7 @@
         this.drag = null;
         this.down = null;
         if (d && d.kind === 'point' && !d.pending) { this.drag = d; this.endDrag(); return; }
+        if (d && d.kind === 'lasso') { this.app.preview = []; if (d.pts.length > 3) this.lassoSelect(d.pts, d.add); else this.app.render(); return; }
         if (d && d.kind === 'label') {
           if (d.moved) { this.app.pushUndo(d.snap); this.app.afterChange(); }
           else { this.app.select(d.id); if (SG.TextUI) SG.TextUI.labelMenu(this.app, d.id, e.clientX, e.clientY); }
@@ -886,7 +898,49 @@
       cam.panY += (y - cy) * (1 - f);
       this.app.render();
     }
+    // ------------------------------------------------------------ 圈选
+    /** 对象上用来判断是否在圈内的点（三维） */
+    samples(o) {
+      const v = o.v, ring = (c, u, w, r) => Array.from({ length: 16 }, (_, i) => V.add(c, V.add(V.scale(u, r * Math.cos(i * Math.PI / 8)), V.scale(w, r * Math.sin(i * Math.PI / 8)))));
+      switch (o.type) {
+        case 'point': return [v];
+        case 'segment': case 'line': case 'ray': return [v.a, v.b];
+        case 'polygon': return v.pts;
+        case 'plane': return SG.Renderer.planeCorners(v, o.style.size);
+        case 'circle': return ring(v.c, v.u, v.v, v.r);
+        case 'sphere': return ring(v.c, this.cam.a1, this.cam.a2, v.r);
+        case 'solid': {
+          if (v.curved) { const c = v.curved, u = V.anyPerp(c.n), w = V.cross(c.n, u); return ring(c.c0, u, w, c.r1).concat(ring(c.c1, u, w, c.r2)); }
+          return (o.verts || []).map((id) => this.S.map.get(id)).filter((p) => p && p.v).map((p) => p.v);
+        }
+        case 'measure': return v.at ? [v.at] : [];
+        case 'mark': return v.p ? [v.p] : v.o ? [v.o] : [];
+        default: return [];
+      }
+    }
+    /** 选中圈内的全部对象：要整个都在圈里才算；固定着的图形单独记下，可以解锁 */
+    lassoSelect(poly, add) {
+      const S = this.S, app = this.app, o = this.opts.lassoSel || {};
+      const kind = (t) => (t === 'point' ? 'pt' : SG.LINE_TYPES.has(t) || t === 'circle' ? 'ln' : t === 'polygon' || t === 'plane' ? 'fc' : t === 'solid' || t === 'sphere' ? 'sd' : null);
+      const ids = [];
+      for (const x of S.objects) {
+        if (!x.v || x.err || x.hidden || !this.pickable(x.id)) continue;
+        const par = x.parent && S.map.get(x.parent);
+        if (par && par.hidden) continue;
+        const k = kind(x.type);
+        if (k && o[k] === false) continue;
+        const ps = this.samples(x);
+        if (ps.length && ps.every((p) => G.pointInPoly2(this.cam.project(p), poly))) ids.push(x.id);
+      }
+      const pins = app.figs.multi ? app.figs.inside(poly).filter((id) => S.fig(id).pin) : [];
+      const old = add ? app.sel.slice() : [];
+      this.setTool('select');
+      this.pinSel = pins;
+      app.select([...new Set(old.concat(ids))]);
+      if (!ids.length && !pins.length) UI.toast('圈里没有完整的对象，圈大一点试试');
+    }
     clickSelect(x, y, e) {
+      this.pinSel = [];
       const list = this.candidates(x, y).map((c) => c.id);
       const add = this.multi || e.shiftKey || e.ctrlKey || e.metaKey;
       if (!list.length) {

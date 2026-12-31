@@ -398,6 +398,15 @@
   }
 
   // ============================================================ 分类
+  // ---------------------------------------------------------------- 选择
+  tool({
+    id: 'lassoSel', label: '圈选', desc: '画一个圈，选中圈里的全部对象；圈住整个图形后可以固定到二维', inputs: [],
+    options: [{ key: 'pt', label: '点', type: 'check', def: true }, { key: 'ln', label: '线、圆', type: 'check', def: true }, { key: 'fc', label: '面', type: 'check', def: true }, { key: 'sd', label: '立体、球', type: 'check', def: true }],
+  });
+  tool({ id: 'selAll', label: '全选', desc: '选中画布上的全部对象', action: true, activate: (app) => { app.ui.setTool('select'); app.select(app.S.objects.filter((o) => !o.hidden && o.v && app.ui.pickable(o.id)).map((o) => o.id)); } });
+  tool({ id: 'pinAll', label: '📌 全部固定到二维', desc: '现有的图形都固定住，之后新画的图单独旋转', action: true, activate: (app) => { if (!app.S.objects.length) return UI.toast('画布上还没有图形'); app.figs.ensure(); app.figs.setPin(app.figs.list.map((f) => f.id), true); UI.toast('已全部固定，旋转时不再转动', 'ok'); } });
+  tool({ id: 'unpinAll', label: '🔓 全部解锁', desc: '固定的图形都恢复成可以旋转的', action: true, activate: (app) => { const l = app.figs.list.filter((f) => f.pin); if (!l.length) return UI.toast('没有固定的图形'); app.figs.setPin(l.map((f) => f.id), false); UI.toast('已全部解锁', 'ok'); } });
+
   const ICONS = {
     select: '<path d="M6 3l12 9-6 1 3 7-3 1-3-7-4 4z" fill="currentColor"/>',
     point: '<circle cx="12" cy="12" r="3.5" fill="currentColor"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-dasharray="2 2.5"/>',
@@ -412,7 +421,7 @@
     mark: '<path d="M5 19V5M5 19h14" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M5 13h6v6" fill="none" stroke="currentColor" stroke-width="1.4"/>',
   };
   const CATS = [
-    { id: 'select', label: '选择', tools: ['select'] },
+    { id: 'select', label: '选择', tools: ['select', 'lassoSel', 'selAll', 'pinAll', 'unpinAll'] },
     { id: 'point', label: '点', tools: ['point', 'pointCoord', 'midpoint', 'divide', 'dynOnLine', 'intersectCurve', 'intersectLL', 'intersectLP', 'footLine', 'footPlane', 'raise', 'fixedLen', 'reflect', 'reflectPlane', 'centers'] },
     { id: 'line', label: '线', tools: ['segment', 'polyline', 'lineInf', 'ray', 'footLine', 'footPlane', 'parallel', 'extend'] },
     { id: 'plane', label: '面', tools: ['polygon', 'plane3', 'planeAxis', 'planePerpLine', 'planeParallel', 'planeLinePerp', 'planeLineAngle', 'setWork', 'setViewBase'] },

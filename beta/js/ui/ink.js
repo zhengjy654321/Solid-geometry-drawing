@@ -79,7 +79,7 @@
       this.versions = [{ strokes: [], target: this.target, epoch: 0 }];
       this.last = new WeakMap(); // 所挂位置最近一次的空间坐标（对象被删时用）
       this.paths = new WeakMap();
-      this.o = Object.assign({ tool: 'pen', color: COLORS[1], width: 0, follow: false, erase: 'stroke', size: 1, finger: false, aiColor: COLORS[5], aiWidth: 0, aiThink: 'high', aiAll: false }, UI.LS.get('sg.pen', {}));
+      this.o = Object.assign({ tool: 'pen', color: COLORS[1], width: 0, follow: false, erase: 'stroke', size: 1, finger: false, aiColor: COLORS[5], aiWidth: 0, aiThink: 'high', aiAll: false, dock: false }, UI.LS.get('sg.pen', {}));
       this.touches = new Map();
       this.penSeen = false;
       this.cv = h('canvas', { id: 'ink' });
@@ -94,7 +94,8 @@
       app.on('change', () => { this.prune(); this.syncBar(); });
       app.on('tool', (id) => {
         if (this.picking && id !== 'inkAnchor') { this.picking = false; if (id === 'select') { this.setOn(true, true); return; } }
-        if (this.on) this.setOn(false); // 点了左侧任何工具（包括"选择"）都退出画笔
+        if (this.on) this.setOn(false);
+        else this.syncBar(); // 点了左侧任何工具（包括"选择"）都退出画笔
       });
     }
     get cam() { return this.app.cam; }
@@ -383,6 +384,7 @@
           this.cv.parentElement.insertBefore(e, this.cv);
           this.pins.set(f.id, e);
         }
+        e.style.pointerEvents = this.ui.toolId === 'select' ? '' : 'none'; // 用别的工具时不挡操作
         e.style.transform = 'translate(' + Math.round(b[0] - 34) + 'px,' + Math.round(b[1] - 30) + 'px)';
       }
       for (const [id, e] of this.pins) if (!live.has(id)) { e.remove(); this.pins.delete(id); }
@@ -411,6 +413,7 @@
     get hand() { return this.o.tool === 'hand'; }
     toggle() { this.setOn(!this.on); }
     set(k, v) {
+      if (k === 'tool' && !this.on) this.setOn(true); // 工具条常驻时，直接点就进入画笔
       this.o[k] = v;
       if (k === 'tool') {
         if (v !== 'lasso') { this.sel.clear(); this.figSel = []; }
@@ -427,13 +430,15 @@
     eraserR() { return this.o.erase === 'part' ? ERASER[this.o.size] : 9; }
     syncBar() {
       const bar = this.bar, o = this.o;
-      bar.classList.toggle('hidden', !this.on);
+      const dock = o.dock && !this.on; // 常驻但没在用画笔：按钮都摆着，不高亮
+      bar.classList.toggle('hidden', !this.on && !o.dock);
       this.cv.classList.toggle('on', this.on && !this.hand);
       this.cv.classList.toggle('pan', this.o.tool === 'pan');
       document.body.classList.toggle('pen-on', this.on);
-      document.body.classList.toggle('pen-hand', this.on && this.hand);
-      if (!this.on) return;
-      const B = (label, active, fn, title, cls) => h('button', { class: (active ? 'on ' : '') + (cls || ''), title: title || label, onclick: fn }, label);
+      document.body.classList.toggle('pen-hand', (this.on && this.hand) || dock);
+      document.body.classList.toggle('pen-vis', this.on || !!o.dock);
+      if (!this.on && !dock) return;
+      const B = (label, active, fn, title, cls) => h('button', { class: (active && !dock ? 'on ' : '') + (cls || ''), title: title || label, onclick: fn }, label);
       const colors = (cur, fn) => COLORS.map((c) => h('button', { class: 'dot' + (c === cur ? ' on' : ''), title: '颜色', style: { background: this.tint(c) }, onclick: () => fn(c) }));
       const sep = () => h('i', { class: 'sep' });
       const row1 = h('div', { class: 'pr' },
@@ -447,10 +452,12 @@
         sep(),
         B('↶ 撤销', false, () => this.app.undo()),
         B('清空', false, () => { if (this.strokes.length) this.edit(() => this.clear()); }, '清空全部笔记（可以撤销）', 'danger'),
-        B('退出', false, () => this.setOn(false), '退出画笔 (Esc)'));
+        dock ? null : B('退出', false, () => this.setOn(false), '退出画笔 (Esc)'),
+        h('button', { class: 'dock' + (o.dock ? ' on' : ''), title: o.dock ? '已常驻：用别的工具时工具条也留着。点一下取消' : '常驻：用别的工具时工具条也留在这里，随时点"笔"接着写', onclick: () => { this.set('dock', !o.dock); UI.toast(o.dock ? '工具条已固定在下面' : '已取消固定，退出画笔后工具条会收起'); } }, '📌'));
       const row2 = h('div', { class: 'pr' });
       const add = (...x) => x.flat().forEach((e) => row2.appendChild(e));
-      if (o.tool === 'pen' || o.tool === 'hl') {
+      if (dock) { /* 只摆第一排 */ }
+      else if (o.tool === 'pen' || o.tool === 'hl') {
         add(colors(o.color, (c) => this.set('color', c)), sep(), B('细', o.width === 0, () => this.set('width', 0)), B('粗', o.width === 1, () => this.set('width', 1)), sep(),
           B('跟随图形：' + (o.follow ? '开' : '关'), o.follow, () => this.set('follow', !o.follow), '开：写下的笔记挂在附近的点或面上，跟着图形一起转；关：固定在屏幕上', 'follow'));
       } else if (o.tool === 'ai') {
@@ -481,7 +488,7 @@
             B('改挂到…', false, () => this.pickAnchor(), '在图形上点一个点或面，让选中的笔记跟着它'));
         }
       }
-      if (this.penSeen && !this.hand) add(sep(), B('手指书写', o.finger, () => this.set('finger', !o.finger), '已识别到触控笔，默认不让手指写字（防误触）'));
+      if (this.penSeen && !this.hand && !dock) add(sep(), B('手指书写', o.finger, () => this.set('finger', !o.finger), '已识别到触控笔，默认不让手指写字（防误触）'));
       bar.innerHTML = '';
       bar.append(row1);
       if (row2.childNodes.length) bar.append(row2);

@@ -11,7 +11,10 @@
     const S = app.S, C = app.C;
     const sel = app.selected();
     const n = sel.length;
-    if (!n) return [];
+    // 圈中了固定着的图形：可以解锁
+    const pin = (app.ui.pinSel || []).filter((id) => (S.fig(id) || {}).pin);
+    const unlock = { label: '🔓 解锁（恢复三维）', fn: () => { app.ui.pinSel = []; app.figs.setPin(pin, false); UI.toast('已解锁，又可以旋转了', 'ok'); } };
+    if (!n) return pin.length ? [unlock] : [];
     const is = (t) => sel.filter((o) => (typeof t === 'string' ? o.type === t : t.has(o.type)));
     const pts = is('point'), lines = is(SG.LINE_TYPES), polys = is('polygon'), planes = is('plane'), sph = is('sphere'), circles = is('circle'), solidsSel = is('solid');
     const planeLike = sel.filter((o) => o.type === 'polygon' || o.type === 'plane');
@@ -25,6 +28,7 @@
     const ids = (arr) => arr.map((o) => o.id);
     const A = [];
     const add = (label, fn, cls) => A.push({ label, fn, cls });
+    if (pin.length) A.push(unlock);
     const run = (label, fn, keepSel) => async () => {
       const r = await fn();
       if (r === null) return;
