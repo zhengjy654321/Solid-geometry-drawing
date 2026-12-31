@@ -9,7 +9,7 @@
   const { V, G } = SG;
   const TAU = Math.PI * 2;
 
-  SG.registerKind('flat', { type: 'flat', deps: () => [], eval: (d) => ({ pos: d.pos, data: d.data || { lines: [], fills: [], dots: [], w: 0, h: 0 } }) });
+  SG.registerKind('flat', { type: 'flat', deps: () => [], eval: (d) => ({ pos: d.pos, k: d.k || 1, data: d.data || { lines: [], fills: [], dots: [], w: 0, h: 0 } }) });
 
   /** 去掉共线的多余点 */
   function simplify(p, tol) {
@@ -145,11 +145,24 @@
   };
 
   /** 图上可以吸附的位置：点、线段端点 */
-  const nodes = (o) => o.v.data.dots.map((d) => [d.x, d.y]).concat(o.v.data.lines.filter((l) => l.p.length <= 8).flatMap((l) => l.p)).map(([x, y]) => [o.v.pos[0] + x, o.v.pos[1] + y, o.v.pos[2]]);
+  const nodes = (o) => o.v.data.dots.map((d) => [d.x, d.y]).concat(o.v.data.lines.filter((l) => l.p.length <= 8).flatMap((l) => l.p)).map(([x, y]) => [o.v.pos[0] + o.v.k * x, o.v.pos[1] + o.v.k * y, o.v.pos[2]]);
+  /** 四个角 */
+  const corners = (o) => { const { pos: p, data: d, k } = o.v; return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [p[0] + (a * k * d.w) / 2, p[1] + (b * k * d.h) / 2, p[2]]); };
+  /** 单独放大缩小（1 为与原图一样大）；画在图上的点跟着一起缩放 */
+  function scale(S, o, k) {
+    k = Math.max(0.1, Math.min(10, k));
+    const r = k / (o.def.k || 1), c = o.def.pos, f = (p) => p.map((x, i) => c[i] + (x - c[i]) * (i < 2 ? r : 1));
+    for (const q of S.objects) {
+      if (q.fig !== o.fig || q === o) continue;
+      if (q.def.kind === 'free') [q.def.x, q.def.y, q.def.z] = f([q.def.x, q.def.y, q.def.z]);
+      if (q.def.kind === 'text' && q.def.pos) q.def.pos = f(q.def.pos);
+    }
+    o.def.k = k;
+  }
 
   /** 画到显示列表里 */
   function draw(o, dl, P2, view, color) {
-    const { pos, data } = o.v, at = ([x, y]) => P2([pos[0] + x, pos[1] + y, pos[2]]), lw = view.lineScale || 1;
+    const { pos, data, k } = o.v, at = ([x, y]) => P2([pos[0] + k * x, pos[1] + k * y, pos[2]]), lw = view.lineScale || 1;
     for (const f of data.fills) dl.fills.push({ k: 'poly', pts: f.p.map(at), fill: color || f.c, alpha: color ? 0.22 : f.a, z: -1e9 });
     for (const l of data.lines) {
       const pts = l.p.map(at);
@@ -170,5 +183,5 @@
     }
   }
 
-  SG.Flat = { compute, draw, nodes };
+  SG.Flat = { compute, draw, nodes, corners, scale };
 })(globalThis.SG = globalThis.SG || {});

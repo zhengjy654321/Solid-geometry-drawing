@@ -108,6 +108,7 @@
       });
       add('隐藏标签', () => app.change('标签', () => { o.style.label = false; }));
     }
+    if (app.ui.toolId !== 'text') add('挪动位置', () => { app.ui.setTool('text'); UI.toast('现在可以按住文字、标签挪动；挪好后点“选择”退出', '', 4000); });
     add(inHud ? '从左上角面板移除' : '添加到左上角面板', () => app.hudToggle('obj', o.id));
     if (o.type === 'mark') add('删除', () => app.change('删除', () => S.remove(o.id)));
     menuEl = h('div', { class: 'tx-menu' }, h('div', { class: 'tx-menu-t' }, S.displayName(o)), items);

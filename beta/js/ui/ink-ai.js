@@ -311,7 +311,7 @@
       const hd = h('div', { class: 'hd', title: '按住可以拖动' }, h('b', null, '✦ AI 笔'), running ? stop : null, h('button', { class: 'x', title: '收起（内容不会丢，点“AI 笔”小标签再展开）', onclick: () => this.fold(true) }, '✕'));
       this.drag(hd);
       this.box.append(hd, status, det, more);
-      const ui = (this.ui = { status, think, det, more, stop, text: '', shown: think.appendChild(document.createTextNode('')) });
+      const ui = (this.ui = { status, think, det, more, stop, text: '', live: UI.stream(think) });
       det.addEventListener('toggle', () => this.flush(ui, true));
       this.fold(false);
       return ui;
@@ -329,15 +329,10 @@
     }
     /** 把思考文字显示出来：最多每 0.4 秒一次，只追加新增的部分；收起时不显示，展开时再补上 */
     flush(ui, now) {
-      if (!now) { if (!ui.wait) ui.wait = setTimeout(() => this.flush(ui, true), 400); return; }
-      clearTimeout(ui.wait); ui.wait = 0;
       if (!ui.text) return;
       if (ui.det.style.display) ui.det.style.display = '';
-      if (!ui.det.open || this.box.classList.contains('hidden')) return;
-      const n = ui.shown.length;
-      if (ui.text.length === n) return;
-      ui.shown.appendData(ui.text.slice(n));
-      ui.think.scrollTop = 1e7;
+      ui.live.set(ui.text);
+      if (now) ui.live.flush();
     }
     /** 拖动卡片，免得挡住字迹 */
     drag(hd) {

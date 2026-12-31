@@ -295,6 +295,7 @@
       }
       case 'flat':
         pane.appendChild(h('div', { class: 'info' }, '平面图，不能旋转，拖动可以挪位置。' + (o.def.lost && !o.def.lock ? '原图那边：' + o.def.lost + '，所以保留着最后的样子。' : '')));
+        pane.appendChild(field('大小 ' + Math.round((o.def.k || 1) * 100) + '%', h('input', { type: 'range', min: 0.2, max: 4, step: 0.05, value: o.def.k || 1, onchange: (e) => S_('调整大小', () => { SG.Flat.scale(S, o, +e.target.value); }) })));
         pane.appendChild(h('div', null, check('锁定内容（原图变它不变）', !!o.def.lock, (v) => S_('锁定内容', () => { o.def.lock = v; }))));
         pane.appendChild(h('div', null, check('显示字母', st.label !== false, (v) => S_('字母', () => { st.label = v; }))));
         break;

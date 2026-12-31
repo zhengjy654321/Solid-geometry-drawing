@@ -33,7 +33,13 @@
         } };
       }
       case 'free': case 'offset': {
-        const wp = app.workPlane();
+        const wp = app.workPlane(), dir = app.ui && app.ui.dirVec(o);
+        if (dir) { // 设了移动方向：摇杆也只沿这个方向
+          return { dims: 2, hint: '只沿选定的方向移动', apply: (jx, jy, dt, sp) => {
+            const s = cam.worldDirToScreen(dir), l = Math.hypot(s[0], s[1]) || 1, w = V.scale(dir, ((jx * s[0] + jy * s[1]) / l) * dt * 1.5 * sp);
+            if (d.kind === 'free') { d.x += w[0]; d.y += w[1]; d.z += w[2]; } else d.vec = V.add(d.vec, w);
+          } };
+        }
         return { dims: 2, vertical: true, hint: '在工作面内移动；右侧按钮沿法向上下移动', apply: (jx, jy, dt, sp, vz) => {
           let w = V.scale(screenToPlane(cam, wp, jx, jy), dt * 1.5 * sp);
           if (vz) w = V.add(w, V.scale(wp.n, vz * dt * 1.5 * sp));
@@ -62,6 +68,7 @@
       this.closed = new Set();
       app.on('select', () => this.update());
       app.on('change', () => this.update());
+      app.on('dir', () => this.update());
     }
     update() {
       const app = this.app;

@@ -64,12 +64,15 @@
     const det = h('details', { class: 'pb-think-det' }, h('summary', null, 'AI 的思考过程'), think);
     det.style.display = 'none';
     const el = h('div', { class: 'pb-progress hidden' }, status, det);
-    const t0 = { v: 0 };
+    const t0 = { v: 0, said: 0 }, live = UI.stream(think);
+    det.addEventListener('toggle', () => live.flush());
     return {
       el,
-      start(msg) { el.classList.remove('hidden'); status.className = 'pb-status'; status.textContent = msg; think.textContent = ''; det.style.display = 'none'; t0.v = Date.now(); },
+      start(msg) { el.classList.remove('hidden'); status.className = 'pb-status'; status.textContent = msg; live.clear(); t0.said = 0; det.style.display = 'none'; t0.v = Date.now(); },
       delta(msg, { content, reasoning }) {
-        if (reasoning) { det.style.display = ''; think.textContent = reasoning; think.scrollTop = think.scrollHeight; }
+        if (reasoning) { if (det.style.display) det.style.display = ''; live.set(reasoning); }
+        if (Date.now() - t0.said < 400) return;
+        t0.said = Date.now();
         status.textContent = msg + '（' + Math.round((Date.now() - t0.v) / 1000) + ' 秒' + (content ? '，已生成 ' + content.length + ' 字' : reasoning ? '，思考中' : '') + '）';
       },
       error(msg) { el.classList.remove('hidden'); status.className = 'pb-status err'; status.textContent = msg; },

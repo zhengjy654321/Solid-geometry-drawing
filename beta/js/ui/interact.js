@@ -28,6 +28,8 @@
       this.down = null;
       this.mouse = null;
       this.status = '';
+      this.dirs = new Map(); // 点 → 只允许移动的方向：{ axis: 'x' } 或 { line: 线的 id }
+      this.resize = null;    // 正在调整大小的截面图
       this.bind();
     }
 
@@ -44,6 +46,7 @@
       this.pinSel = [];
       this.clearLayer();
       this.reset();
+      this.hideDir();
       if (id !== 'select' && this.app.sel.length) this.app.select([]);
       if (!this.opts[id]) {
         this.opts[id] = {};
@@ -644,6 +647,7 @@
       if (this.app.ink && this.app.ink.on && !this.app.ink.hand) { this.app.emit('status', '<b>画笔</b>：单指或笔书写，双指缩放、平移；鼠标右键拖动可旋转图形，想用手旋转、选对象就点"选择"（V），继续写点"笔"（B）。Esc 退出'); return; }
       const t = this.tool;
       let s;
+      if (this.toolId === 'text') extra = (extra ? extra + '　' : '') + '按住已有的文字、标签可以挪动';
       if (this.toolId === 'lassoSel') s = '<b>圈选</b>：' + (this.app.sel.length ? '已选择 ' + this.app.sel.length + ' 个对象，可以重新圈；' : '按住拖动画一个圈，') + '按住 Shift 加选；上方可以勾选要圈哪几类。要旋转图形请回到"选择"（Esc）';
       else if (!t || this.toolId === 'select') {
         const n = this.app.sel.length;
@@ -739,7 +743,7 @@
     }
     startDrag(o, x, y) {
       this.app.figs.touch(o.id);
-      this.drag = { kind: 'point', id: o.id, snap: this.app.snapshot(), moved: false, x0: x, y0: y };
+      this.drag = { kind: 'point', id: o.id, snap: this.app.snapshot(), moved: false, x0: x, y0: y, dir: this.dirVec(o), v0: o.v.slice() };
       if (o.def.kind === 'solidVertex') {
         const so = this.S.map.get(o.def.solid);
         this.drag.solid = so.id;
@@ -758,8 +762,18 @@
       const wp = this.app.workPlane();
       const vertical = ev.shiftKey;
       const planeThrough = (p, n) => ({ o: p, n, d: V.dot(n, p) });
+      if (!d.moved) this.showDir(o);
+      // 沿固定方向移动：手指的位移投影到这个方向上
+      const along = (p0, n) => {
+        const sd = cam.worldDirToScreen(n), l = Math.hypot(sd[0], sd[1]);
+        if (l < 0.12 * cam.scale) { this.flash('这个方向几乎正对着你，先把图转一下再拖'); return null; }
+        let s = ((x - d.x0) * sd[0] + (y - d.y0) * sd[1]) / (l * l);
+        if (this.app.view.snapGrid && !ev.altKey) { const st = this.app.view.snapStep || 0.5; s = Math.round(s / st) * st; }
+        return V.addScaled(p0, n, s);
+      };
       const moveFree = (p0) => {
         let q;
+        if (d.dir) return along(p0, d.dir);
         if (vertical) {
           const n = wp.n;
           const sd = cam.worldDirToScreen(n);
@@ -810,7 +824,12 @@
         }
         case 'onPlane': {
           const pl = S.ctx.plane(def.plane);
-          const q = cam.rayPlane(x, y, pl);
+          let q;
+          if (d.dir) { // 只能在自己的面内：取方向在面内的分量
+            const n = V.sub(d.dir, V.scale(pl.n, V.dot(d.dir, pl.n)));
+            if (V.len(n) < 0.05) { this.flash('这个点只能在它所在的面内移动，不能沿这个方向'); return; }
+            q = along(d.v0, V.norm(n));
+          } else q = cam.rayPlane(x, y, pl);
           if (q) { const w = V.sub(q, pl.o); def.u = V.dot(w, pl.u); def.v = V.dot(w, pl.v); }
           break;
         }
@@ -864,6 +883,91 @@
       const q = V.addScaled(r.o, r.d, -b);
       return V.norm(V.sub(q, c));
     }
+    // ------------------------------------------------------------ 点只沿某个方向移动
+    canDir(o) { return this.canDrag(o) && ['free', 'offset', 'onPlane', 'solidVertex'].includes(o.def.kind); }
+    /** 该点设定的方向（单位向量）；没有设定、线已删除时为 null */
+    dirVec(o) {
+      const d = this.dirs.get(o.id), l = d && d.line && this.S.map.get(d.line);
+      if (!d) return null;
+      if (d.axis) return { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[d.axis].slice();
+      if (!l || !l.v || l.err) { this.dirs.delete(o.id); return null; }
+      const v = V.sub(l.v.b, l.v.a);
+      return V.len(v) > 1e-9 ? V.norm(v) : null;
+    }
+    setDir(o, d) {
+      this.pickDir = null;
+      if (d) this.dirs.set(o.id, d); else this.dirs.delete(o.id);
+      this.showDir(o);
+      this.app.emit('dir');
+      this.app.render();
+      this.updateStatus();
+    }
+    /** 右侧的小面板：点能怎么移动。拖动一开始就出现，松手后留着，点别处或 ✕ 才消失 */
+    showDir(o) {
+      if (!this.canDir(o)) { this.hideDir(); return; }
+      let el = this.dirEl;
+      if (!el) {
+        el = this.dirEl = h('div', { id: 'dirpanel' });
+        el.addEventListener('pointerdown', (e) => e.stopPropagation());
+        this.app.canvas.parentElement.appendChild(el);
+      }
+      const d = this.dirs.get(o.id), v = this.dirVec(o), l = v && d.line && this.S.map.get(d.line);
+      const key = [o.id, o.name, v && JSON.stringify(d), l && this.S.displayName(l), this.pickDir].join();
+      if (this.dirFor === o.id && el._key === key) return;
+      this.dirFor = o.id;
+      el._key = key;
+      const so = o.def.kind === 'solidVertex' ? this.S.map.get(o.def.solid) : null;
+      const B = (label, on, fn, title) => h('button', { class: on ? 'on' : '', title: title || '', onclick: fn }, label);
+      el.innerHTML = '';
+      el.append(h('div', { class: 'hd' }, h('b', { html: '移动 ' + UI.nameHTML(so ? this.S.displayName(so) : o.name) }), h('button', { class: 'x', title: '关掉（已选的方向仍然有效）', onclick: () => this.hideDir() }, '✕')),
+        B('随手移动', !v && !this.pickDir, () => this.setDir(o, null), '跟着手指走，和平时一样'),
+        ...['x', 'y', 'z'].map((a) => B('只沿 ' + a + ' 轴', !!v && d.axis === a, () => this.setDir(o, { axis: a }))),
+        B(this.pickDir ? '请点一条线…' : l ? '平行于 ' + this.S.displayName(l) : '平行于一条线…', !!l || !!this.pickDir, () => { this.pickDir = this.pickDir ? null : o.id; this.showDir(o); if (this.pickDir) UI.toast('在图上点一条线，' + (o.name || '这个点') + ' 就只能沿平行于它的方向移动', '', 4000); }, '在图上点一条线作为方向'));
+      el.classList.remove('hidden');
+    }
+    hideDir() { this.pickDir = null; if (this.dirFor) { this.dirFor = null; this.dirEl._key = null; this.dirEl.classList.add('hidden'); this.app.render(); } }
+    /** 画布最上层：移动方向的参考线、截面图的缩放框 */
+    overlay(ctx) {
+      const S = this.S, o = this.dirFor && S.map.get(this.dirFor), v = o && o.v && this.dirVec(o);
+      if (v) {
+        const cam = this.app.figs.camOf(o.id), p = cam.project(o.v), s = cam.worldDirToScreen(v), l = Math.hypot(s[0], s[1]);
+        if (l > 1) {
+          const k = 2500 / l;
+          ctx.save(); ctx.strokeStyle = '#e8590c'; ctx.globalAlpha = 0.75; ctx.lineWidth = 1.3; ctx.setLineDash([7, 5]);
+          ctx.beginPath(); ctx.moveTo(p[0] - s[0] * k, p[1] - s[1] * k); ctx.lineTo(p[0] + s[0] * k, p[1] + s[1] * k); ctx.stroke(); ctx.restore();
+        }
+      }
+      const b = this.resizeBox();
+      if (b) {
+        ctx.save(); ctx.strokeStyle = '#1f6fd1'; ctx.fillStyle = '#fff'; ctx.lineWidth = 1.6;
+        ctx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+        for (const [x, y] of [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]) { ctx.beginPath(); ctx.arc(x, y, 7.5, 0, 7); ctx.fill(); ctx.stroke(); }
+        ctx.restore();
+      }
+    }
+
+    // ------------------------------------------------------------ 截面图单独放大缩小
+    setResize(id) { this.resize = id; this.app.emit('select'); this.app.render(); if (id) UI.toast('拖四个角上的圆点，可以按比例放大缩小'); }
+    resizeBox() {
+      const o = this.resize && this.S.map.get(this.resize);
+      if (!o || !o.v || o.hidden || !this.app.sel.includes(o.id)) { this.resize = null; return null; }
+      const cam = this.app.figs.camOf(o.id), P = SG.Flat.corners(o).map((p) => cam.project(p)), X = P.map((p) => p[0]), Y = P.map((p) => p[1]);
+      return [Math.min(...X) - 22, Math.min(...Y) - 22, Math.max(...X) + 22, Math.max(...Y) + 22];
+    }
+    resizeAt(x, y, touch) {
+      const b = this.resizeBox();
+      if (!b || ![[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].some((c) => Math.hypot(c[0] - x, c[1] - y) < (touch ? 28 : 16))) return null;
+      const o = this.S.map.get(this.resize), c = this.app.figs.camOf(o.id).project(o.v.pos);
+      return { kind: 'resize', id: o.id, c, r: Math.max(12, Math.hypot(x - c[0], y - c[1])), k: o.def.k || 1, snap: this.app.snapshot() };
+    }
+    resizeTo(d, x, y) {
+      let k = d.k * (Math.hypot(x - d.c[0], y - d.c[1]) / d.r);
+      if (Math.abs(k - 1) < 0.04) k = 1; // 吸附到和原图一样大
+      SG.Flat.scale(this.S, this.S.map.get(d.id), k);
+      d.moved = true;
+      this.app.live();
+      this.updateStatus('大小 ' + Math.round(k * 100) + '%');
+    }
     endDrag() {
       const d = this.drag;
       this.drag = null;
@@ -877,9 +981,14 @@
       this.bar = h('div', { id: 'pickbar', class: 'hidden' });
       this.bar.addEventListener('pointerdown', (e) => e.stopPropagation());
       if (cv.parentElement) cv.parentElement.appendChild(this.bar);
-      this.app.on('select', () => this.syncBar());
+      this.app.on('select', () => {
+        this.syncBar();
+        const s = this.app.selected();
+        if (s.length === 1 && s[0].type === 'point' && this.canDir(s[0]) && this.toolId === 'select') { if (!this.pickDir) this.showDir(s[0]); } else if (s.length && !this.pickDir) this.hideDir();
+      });
       this.app.on('change', () => {
         this.syncBar();
+        if (this.dirFor) { const o = this.S.map.get(this.dirFor); if (o && o.v) this.showDir(o); else this.hideDir(); }
         // 已选的对象被删掉了（例如撤销）：重新开始这个工具
         if (!this._back && this.picked.flat().concat(this.partial).some((id) => !this.S.map.has(id))) this.reset();
       });
@@ -937,16 +1046,18 @@
           if (this.tool && this.tool.variadic && this.picked.length) { this.finishVariadic(); this.down = null; return; }
           this.drag = { kind: 'rotate', x, y }; return;
         }
-        if (this.toolId === 'select') {
+        if (this.toolId === 'select' || this.toolId === 'text') {
+          const text = this.toolId === 'text', g = !text && this.resizeAt(x, y, e.pointerType === 'touch');
+          if (g) { this.drag = g; return; }
           const hh = this.hitAll(x, y);
           // 点在文字框内时优先选文字（除非正好点在某个点上）
           if (hh.label && (!hh.point || hh.pointDist > 5)) {
             const o = this.S.map.get(hh.label);
             const lb = o && (this.app.dl.labels || []).find((it) => it.id === o.id && it.k === 'text');
-            if (o) { this.drag = { kind: 'label', id: o.id, x, y, lx: lb ? lb.x : null, ly: lb ? lb.y : null, touch: e.pointerType === 'touch', snap: this.app.snapshot() }; return; }
+            if (o) { this.drag = { kind: 'label', still: !text, id: o.id, x, y, lx: lb ? lb.x : null, ly: lb ? lb.y : null, touch: e.pointerType === 'touch', snap: this.app.snapshot() }; return; }
           }
-          const o = hh.point && this.S.map.get(hh.point);
-          if (o && this.canDrag(o)) { this.startDrag(o, x, y); this.drag.pending = true; return; }
+          const o = !text && hh.point && this.S.map.get(hh.point);
+          if (o && !this.pickDir && this.canDrag(o)) { this.startDrag(o, x, y); this.drag.pending = true; return; }
         }
         this.drag = { kind: 'rotate', x, y, pending: true };
       });
@@ -998,6 +1109,8 @@
           }
           d.x = x; d.y = y;
           this.app.rotateView(-dx * 0.4, dy * 0.4);
+        } else if (d.kind === 'resize') {
+          this.resizeTo(d, x, y);
         } else if (d.kind === 'fig') {
           this.moveFig(d, x, y);
         } else if (d.kind === 'pan') {
@@ -1009,6 +1122,7 @@
         } else if (d.kind === 'label') {
           // 移动超过一定距离才算拖动文字，否则松开时当作单击（弹出菜单）
           if (!d.moved && Math.hypot(x - d.x, y - d.y) < (d.touch ? 10 : 5)) return;
+          if (d.still) { Object.assign(d, { kind: 'rotate', x, y }); cancelLong(); return; } // 只有选了"文字"工具才能挪标签和文字，平时按在上面拖就是转图
           const o = this.S.map.get(d.id);
           const anchor = o.type === 'measure' ? o.v.at : o.type === 'mark' ? o.v && o.v.p : o.v;
           if (anchor && Array.isArray(anchor) && d.lx != null) {
@@ -1030,6 +1144,7 @@
         this.drag = null;
         this.down = null;
         if (d && d.kind === 'point' && !d.pending) { this.drag = d; this.endDrag(); return; }
+        if (d && d.kind === 'resize') { if (d.moved) { this.app.pushUndo(d.snap); this.app.afterChange(); } return; }
         if (d && d.kind === 'fig') { this.app.pushUndo(d.snap); this.app.afterChange(); return; }
         if (d && d.kind === 'lasso') { this.app.preview = []; if (d.pts.length > 3) this.lassoSelect(d.pts, d.add); else this.clickSelect(x, y, e); return; }
         if (d && d.kind === 'label') {
@@ -1092,7 +1207,7 @@
         }
         case 'curve': return v.runs.flat();
         case 'surface': return v.P;
-        case 'flat': { const { pos: p, data: d } = v; return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [p[0] + (a * d.w) / 2, p[1] + (b * d.h) / 2, p[2]]); }
+        case 'flat': return SG.Flat.corners(o);
         case 'measure': return v.at ? [v.at] : [];
         case 'mark': return v.p ? [v.p] : v.o ? [v.o] : [];
         default: return [];
@@ -1121,10 +1236,16 @@
     }
     clickSelect(x, y, e) {
       this.pinSel = [];
+      if (this.pickDir) { // 正在给某个点选"平行于哪条线"
+        const o = this.S.map.get(this.pickDir), l = this.candidates(x, y).find((c) => c.kind === 'line' && SG.LINE_TYPES.has(this.S.map.get(c.id).type));
+        if (!l) { this.flash('这里没有直线，请点一条线（Esc 取消）'); return; }
+        if (o) this.setDir(o, { line: l.id });
+        return;
+      }
       const list = this.candidates(x, y).map((c) => c.id);
       const add = this.multi || e.shiftKey || e.ctrlKey || e.metaKey;
       if (!list.length) {
-        if (!add) { this.app.select([]); this.clearLayer(); }
+        if (!add) { this.app.select([]); this.clearLayer(); this.hideDir(); }
         this.updateStatus();
         return;
       }
@@ -1271,6 +1392,9 @@
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (k === 'Escape') {
         if (this.menu) { this.closeMenu(); return; }
+        if (this.pickDir) { const o = this.S.map.get(this.pickDir); this.pickDir = null; if (o) this.showDir(o); return; }
+        if (this.resize) { this.setResize(null); return; }
+        this.hideDir();
         this.multi = false;
         this.clearLayer();
         if (this.picked.length || this.partial.length) this.reset();

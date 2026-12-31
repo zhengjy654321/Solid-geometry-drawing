@@ -225,6 +225,8 @@
     if (n === 1 && sel[0].type === 'flat') {
       const o = sel[0];
       add(o.def.lock ? '🔗 跟着原图变' : '📌 锁定内容（原图变它不变）', run('截面图', () => () => { o.def.lock = !o.def.lock; }, true));
+      add(app.ui.resize === o.id ? '✓ 大小调好了' : '⤢ 调整大小', () => app.ui.setResize(app.ui.resize === o.id ? null : o.id));
+      if ((o.def.k || 1) !== 1) add('恢复原大小', run('恢复大小', () => () => { SG.Flat.scale(S, o, 1); }, true));
       add(o.style.label === false ? '显示字母' : '隐藏字母', run('字母', () => () => { o.style.label = o.style.label === false; }, true));
     }
     if (n === 1 && sel[0].def.kind === 'cut') add('换成另一侧', run('换一侧', () => () => { sel[0].def.side = -sel[0].def.side; }, true));

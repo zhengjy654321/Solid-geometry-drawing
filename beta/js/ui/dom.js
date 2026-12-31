@@ -102,6 +102,40 @@
     ]);
   }
 
+  /**
+   * 边生成边显示的长文字（AI 的思考过程）。来得再快也只隔一会儿刷新一次，每次只追加新增部分；
+   * 已经写满的段落不再参与排版，所以文字再长也不会拖慢画布。看不见（折叠、隐藏）时先不画，展开时补上。
+   */
+  function stream(box, every) {
+    every = every || 400;
+    let text = '', n = 0, tail = null, t = 0;
+    const put = (str) => {
+      while (str) {
+        if (!tail || tail.length > 1500 && tail.data.endsWith('\n')) { const d = h('div'); tail = d.appendChild(document.createTextNode('')); box.appendChild(d); }
+        const k = tail.length + str.length > 1500 ? str.indexOf('\n', Math.max(0, 1500 - tail.length)) + 1 : 0; // 只在换行处另起一段
+        tail.appendData(k ? str.slice(0, k) : str);
+        str = k ? str.slice(k) : '';
+      }
+    };
+    const flush = () => {
+      clearTimeout(t); t = 0;
+      if (text.length === n || !box.isConnected || !box.offsetParent) return;
+      const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 30; // 用户往上翻看时不拉回去
+      put(text.slice(n));
+      n = text.length;
+      if (stick) box.scrollTop = 1e7;
+    };
+    return {
+      set(s) {
+        if (n && !s.startsWith(text.slice(0, 40))) { box.innerHTML = ''; tail = null; n = 0; }
+        text = s;
+        if (!t) t = setTimeout(flush, every);
+      },
+      flush,
+      clear() { clearTimeout(t); t = 0; text = ''; n = 0; tail = null; box.innerHTML = ''; },
+    };
+  }
+
   /** 是否运行在安卓 APK（Capacitor）中 */
   const isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   /** APK 中：把文件写入手机缓存目录，再弹出系统的"分享 / 保存到"菜单 */
@@ -139,5 +173,5 @@
     set(k, v) { try { localStorage.setItem(key(k), JSON.stringify(v)); } catch (e) { /* 忽略 */ } },
   };
 
-  SG.UI = { h, toast, modal, form, download, isNative, nameHTML, esc, LS };
+  SG.UI = { stream, h, toast, modal, form, download, isNative, nameHTML, esc, LS };
 })(globalThis.SG = globalThis.SG || {});

@@ -367,23 +367,31 @@
       const body = h('div', null, '…');
       this.add('ai', det, body);
       det.style.display = 'none';
+      const live = UI.stream(think);
+      det.addEventListener('toggle', () => live.flush());
       const ctrl = new AbortController();
       this.busy = ctrl;
       this.sendBtn.textContent = '停止';
       const t0 = Date.now();
       const chatId = c.id;
-      let res, mdLatest = '', mdTimer = null;
+      let res, mdLatest = '', mdTimer = null, mdGap = 300, said = 0;
+      const bottom = () => this.log.scrollTop + this.log.clientHeight >= this.log.scrollHeight - 60; // 用户往上翻看时不拉回去
       try {
         res = await SG.Keys.chat(app, model, {
           think: cfg.think || this.always(), effort: cfg.effort, messages, signal: ctrl.signal,
           onDelta: ({ content, reasoning }) => {
-            if (reasoning) { det.style.display = ''; think.textContent = reasoning; think.scrollTop = think.scrollHeight; }
+            // 字来得很快：都攒着，隔一会儿显示一次，不拖慢画布
+            if (reasoning) { if (det.style.display) det.style.display = ''; live.set(reasoning); }
             if (mode === 'chat' && content) {
               // 边生成边显示：限制刷新频率，每次把已收到的全部内容重新渲染
               mdLatest = content;
-              if (!mdTimer) mdTimer = setTimeout(() => { mdTimer = null; if (!body.isConnected) return; body.className = 'md chat-text'; body.innerHTML = SG.MD.render(mdLatest); this.log.scrollTop = this.log.scrollHeight; }, 120);
-            } else body.textContent = content ? '正在生成作图指令…（' + content.length + ' 字）' : '思考中…（' + Math.round((Date.now() - t0) / 1000) + ' 秒）';
-            this.log.scrollTop = this.log.scrollHeight;
+              if (!mdTimer) mdTimer = setTimeout(() => { mdTimer = null; if (!body.isConnected) return; const t1 = performance.now(), stick = bottom(); body.className = 'md chat-text'; body.innerHTML = SG.MD.render(mdLatest); if (stick) this.log.scrollTop = 1e7; mdGap = Math.max(300, (performance.now() - t1) * 12); }, mdGap); // 回答越长隔得越久
+            } else if (Date.now() - said > 400) {
+              said = Date.now();
+              const stick = bottom();
+              body.textContent = content ? '正在生成作图指令…（' + content.length + ' 字）' : '思考中…（' + Math.round((said - t0) / 1000) + ' 秒）';
+              if (stick) this.log.scrollTop = 1e7;
+            }
           },
         });
       } catch (e) {

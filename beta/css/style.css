@@ -556,3 +556,9 @@ body.board #topbar .group:not(:has(> :not([data-act=undo]):not([data-act=redo]))
 #newnote button { border: 1px solid #d5dde7; background: #fff; color: inherit; border-radius: 7px; padding: 5px 10px; font-size: 13px; } #newnote button.on { background: var(--accent); border-color: var(--accent); color: #fff; } #newnote .x { border: none; padding: 4px 6px; color: #6b7785; }
 #penbar .ai-md { max-width: 170px; }
 .ai-model .model-pick { flex: 1; min-width: 0; } .ai-model .model-pick .model-sel { width: 100%; } .ai-model .effort-sel { flex: none; }
+/* 思考过程：长文字分段显示，不影响画布 */
+.msg .think, .pb-think { contain: content; white-space: pre-wrap; } .think > div, .pb-think > div { content-visibility: auto; contain-intrinsic-size: auto 300px; }
+/* 移动点时选方向 */
+#dirpanel { position: absolute; z-index: 13; right: 10px; top: 58px; width: 124px; display: flex; flex-direction: column; gap: 4px; background: rgba(255,255,255,.97); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.12); font-size: 13px; color: #233142; } #dirpanel.hidden { display: none; }
+#dirpanel .hd { display: flex; align-items: center; justify-content: space-between; } #dirpanel .hd b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #dirpanel button { border: 1px solid #d5dde7; background: #fff; color: inherit; border-radius: 7px; padding: 6px 4px; font-size: 13px; } #dirpanel button.on { background: var(--accent); border-color: var(--accent); color: #fff; } #dirpanel .x { border: none; padding: 2px 6px; color: #6b7785; }
+body.board #dirpanel { right: 50px; }

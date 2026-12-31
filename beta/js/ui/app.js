@@ -277,6 +277,7 @@
       SG.Backend.draw(ctx, dl);
       this.dl = dl;
       this.figs.drawFrames(ctx);
+      if (this.ui) this.ui.overlay(ctx);
       this.emit('draw');
     }
 
@@ -286,7 +287,7 @@
         if (!o.v || o.hidden) continue;
         if (o.type === 'point') add(o.v);
         if (o.type === 'sphere') add(o.v.c, o.v.r);
-        if (o.type === 'flat') { const { pos: p, data: d } = o.v; add([p[0] - d.w / 2, p[1] - d.h / 2, p[2]]); add([p[0] + d.w / 2, p[1] + d.h / 2, p[2]]); }
+        if (o.type === 'flat') SG.Flat.corners(o).forEach((p) => add(p));
         if (o.type === 'curve') for (const r of o.v.runs) r.forEach((p, i) => { if (i % 4 === 0 || i === r.length - 1) add(p); });
         if (o.type === 'surface') o.v.P.forEach((p, i) => { if (i % 3 === 0) add(p); });
         if (o.type === 'solid' && o.v.curved) { const c = o.v.curved; add(c.c0, c.r1); add(c.c1, Math.max(c.r2, 0.01)); }
@@ -565,6 +566,7 @@
         const sc = data.scene || data;
         if (!sc.objects) throw new Error('文件格式不正确');
         this.S.load(sc);
+        if (this.ui) this.ui.dirs.clear();
         this.markSeen();
         this.S.recompute();
         if (data.cam) this.cam.load(data.cam);
