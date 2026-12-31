@@ -44,6 +44,7 @@
     const c = code || CODE;
     if (!c) throw new Error('还没有设置激活码');
     const key = await decrypt(c, password);
+    SG.switchProvider(app.settings.ai, 'deepseek'); // 激活码里是 DeepSeek 的 Key，不能发给别的接口
     Object.assign(app.settings.ai, { apiKey: key, keyExpire: Date.now() + DAYS * 864e5 });
     app.saveSettings();
     return app.settings.ai.keyExpire;
@@ -56,6 +57,7 @@
   function checkExpire(app) {
     const ai = app.settings.ai;
     if (ai.keyExpire && Date.now() > ai.keyExpire) clear(app);
+    for (const s of Object.values(ai.saved || {})) if (s.keyExpire && Date.now() > s.keyExpire) { s.apiKey = ''; s.keyExpire = 0; app.saveSettings(); }
   }
 
   SG.Vault = { encrypt, decrypt, activate, clear, checkExpire, hasCode: () => !!CODE, DAYS };

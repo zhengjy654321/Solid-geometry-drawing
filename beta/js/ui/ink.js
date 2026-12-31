@@ -92,6 +92,7 @@
       this.pins = new Map();
       app.on('draw', () => { this.paint(); this.syncPins(); });
       app.on('change', () => { this.prune(); this.syncBar(); });
+      app.on('settings', () => this.syncBar());
       app.on('tool', (id) => {
         if (this.picking && id !== 'inkAnchor') { this.picking = false; if (id === 'select') { this.setOn(true, true); return; } }
         if (this.on) this.setOn(false);

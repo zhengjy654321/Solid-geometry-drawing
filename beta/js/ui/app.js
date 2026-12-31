@@ -29,9 +29,31 @@
   const PROVIDERS = {
     // DeepSeek：同一个模型名，用 thinking 参数开关思考、reasoning_effort 控制思考强度
     deepseek: { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', modelThink: 'deepseek-flash', modelFast: 'deepseek-flash', thinkingParam: true },
+    // MiniMax：思考始终开启；官网分国内站、国际站，Key 不通用。千问AI平台的模型名带 MiniMax/ 前缀，没有极速版
+    minimax: { label: 'MiniMax（官网）', baseUrl: 'https://api.minimax.cn/v1', modelThink: 'MiniMax-M4', modelFast: 'MiniMax-M4', sites: [['https://api.minimax.cn/v1', '国内站（minimaxi.com）'], ['https://api.minimax.io/v1', '国际站（minimax.io）']] },
+    minimaxqw: { label: 'MiniMax（千问AI平台）', baseUrl: 'https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1', modelThink: 'MiniMax/MiniMax-M4', modelFast: 'MiniMax/MiniMax-M4' },
     openai: { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', modelThink: 'gpt-5', modelFast: 'gpt-4.1' },
     custom: { label: '其他（OpenAI 兼容接口）', baseUrl: '', modelThink: '', modelFast: '' },
   };
+
+  /** 换接口：每个接口各自记住 Key、地址、模型、思考强度，互不混用 */
+  const PER = ['baseUrl', 'apiKey', 'keyExpire', 'modelThink', 'modelFast', 'think', 'effort', 'problem', 'problemV'];
+  function savedOf(ai, prov) {
+    const p = PROVIDERS[prov] || {}, s = (ai.saved || {})[prov];
+    if (s) return s.keyExpire && Date.now() > s.keyExpire ? Object.assign({}, s, { apiKey: '', keyExpire: 0 }) : s;
+    return { baseUrl: p.baseUrl || '', apiKey: '', keyExpire: 0, modelThink: p.modelThink || '', modelFast: p.modelFast || '', think: false, effort: 'high' };
+  }
+  function switchProvider(ai, prov) {
+    if (ai.provider === prov) return;
+    const old = {};
+    for (const k of PER) if (ai[k] !== undefined) old[k] = ai[k];
+    const next = savedOf(ai, prov);
+    ai.saved = Object.assign({}, ai.saved, { [ai.provider]: old });
+    delete ai.saved[prov];
+    for (const k of PER) delete ai[k];
+    Object.assign(ai, JSON.parse(JSON.stringify(next)), { provider: prov });
+    if (SG.ModelUI.caps(prov).always) ai.think = true;
+  }
 
   function deepMerge(a, b) {
     const out = JSON.parse(JSON.stringify(a));
@@ -587,5 +609,7 @@
 
   SG.App = App;
   SG.PROVIDERS = PROVIDERS;
+  SG.switchProvider = switchProvider;
+  SG.savedProvider = savedOf;
   SG.DEFAULT_SETTINGS = DEFAULT_SETTINGS;
 })(globalThis.SG = globalThis.SG || {});

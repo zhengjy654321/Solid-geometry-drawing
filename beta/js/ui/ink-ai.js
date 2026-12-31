@@ -21,7 +21,6 @@
 "mode": "add" 或 "new"
 如果看不清或无法判断要画什么，commands 给空数组，并在 message 中说明哪里看不清、需要用户怎么改。`;
 
-  const THINKS = [['off', '不思考（快）'], ['low', '思考强度：低'], ['high', '思考强度：高'], ['max', '思考强度：最高']];
 
   class InkAI {
     constructor(ink) {
@@ -37,6 +36,9 @@
       const ai = this.app.settings.ai;
       return ai.provider === 'deepseek' ? 'deepseek-flash' : SG.ProblemUI.stepDefaults(this.app, 'rec').model;
     }
+    /** 思考强度的选项与当前值（随接口不同） */
+    thinks() { const c = SG.ModelUI.caps(this.app.settings.ai.provider); return (c.always ? [] : [['off', '不思考（快）']]).concat(c.efforts.map(([v, l]) => [v, '思考强度：' + l])); }
+    think() { const t = this.ink.o.aiThink; return this.thinks().some(([v]) => v === t) ? t : SG.ModelUI.effortFor(this.app.settings.ai.provider, t); }
     fresh() { return this.ink.strokes.filter((s) => s.ai && !s.sent); }
     all() { return this.ink.strokes.filter((s) => s.ai); }
     stop() { if (this.busy) this.busy.abort(); }
@@ -127,7 +129,7 @@
       ink.glow = ids;
       ink.schedule();
       setTimeout(() => { ink.glow = null; ink.schedule(); }, 700);
-      const t0 = Date.now(), th = ink.o.aiThink;
+      const t0 = Date.now(), th = this.think();
       let phase = '正在认字、想怎么画', got = 0;
       const tick = () => { this.say(ui, phase + '…（' + Math.round((Date.now() - t0) / 1000) + ' 秒' + (got ? '，已生成 ' + got + ' 字' : '') + '）'); };
       tick();
@@ -403,7 +405,7 @@
     row(B, sep, colors) {
       const ink = this.ink, o = ink.o, n = this.fresh().length, all = this.all();
       const cnt = o.aiAll ? all.length : n;
-      const th = h('select', { class: 'ai-think', title: '思考强度：越高想得越仔细，也更慢、更贵', onchange: (e) => ink.set('aiThink', e.target.value) }, THINKS.map(([v, l]) => h('option', { value: v, selected: v === o.aiThink }, l)));
+      const th = h('select', { class: 'ai-think', title: '思考强度：越高想得越仔细，也更慢、更贵', onchange: (e) => ink.set('aiThink', e.target.value) }, this.thinks().map(([v, l]) => h('option', { value: v, selected: v === this.think() }, l)));
       return [
         colors(o.aiColor, (c) => ink.set('aiColor', c)), sep(), B('细', o.aiWidth === 0, () => ink.set('aiWidth', 0)), B('粗', o.aiWidth === 1, () => ink.set('aiWidth', 1)), sep(),
         this.goBtn(cnt, () => this.run(o.aiAll ? this.all() : this.fresh()), '✦ 合成图形' + (cnt ? '（' + cnt + ' 笔）' : '')),

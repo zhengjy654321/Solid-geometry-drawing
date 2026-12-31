@@ -88,7 +88,7 @@
           this.app.saveSettings();
         },
       });
-      this.effSel = SG.ModelUI.effortSelect(cfg.effort, (v) => { this.cfg.effort = v; this.app.saveSettings(); });
+      this.effSel = SG.ModelUI.effortSelect(cfg.provider, cfg.effort, (v) => { this.cfg.effort = v; this.app.saveSettings(); });
       this.btnList = h('button', { class: 'btn', title: '对话记录', onclick: () => this.toggleList() }, '记录');
       this.btnCmd = h('button', { class: 'btn', title: '手动输入 / 粘贴作图指令', onclick: () => this.manual() }, '指令');
       p.appendChild(h('div', { class: 'ai-head' },
@@ -136,8 +136,8 @@
     }
     // ---------------------------------------------------------- 附带板书
     boardOn() { return !!(this.chkBoard && this.chkBoard.checked); }
-    /** 该模型能不能看图（DeepSeek 只有 Flash 能看；其他接口不作限制） */
-    canSee(m) { return this.cfg.provider !== 'deepseek' || m === 'deepseek-flash'; }
+    /** 该模型能不能看图（DeepSeek 只有 Flash 能看；MiniMax M4 都能看；其他接口不作限制） */
+    canSee(m) { const c = SG.ModelUI.caps(this.cfg.provider); return !c.see || c.see.includes(m); }
     syncBoard(tell) {
       const cur = this.cfg.think ? this.cfg.modelThink : this.cfg.modelFast;
       if (this.boardOn() && !this.canSee(cur)) {
@@ -202,10 +202,12 @@
     /** 设置变化后刷新模型选择 */
     updateModel() {
       const cfg = this.cfg;
+      if (SG.ModelUI.caps(cfg.provider).always) cfg.think = true;
       this.modelSel.set(cfg.think ? cfg.modelThink : cfg.modelFast);
       for (const b of this.swThink.children) b.classList.toggle('on', b.dataset.v === (cfg.think ? '1' : '0'));
       if (this.chkBoard) this.syncBoard();
-      this.effSel.value = cfg.effort || 'high';
+      this.effSel.setProvider(cfg.provider, cfg.effort);
+      this.swThink.style.display = SG.ModelUI.caps(cfg.provider).always ? 'none' : ''; // MiniMax 始终思考，没有开关
       this.effSel.disabled = !cfg.think;
       this.effSel.title = cfg.think ? '思考强度：越高想得越久、越仔细，也更慢、更贵' : '开启思考后才能选择思考强度';
     }
@@ -464,6 +466,13 @@
   }
 
   // ------------------------------------------------------------ 设置
+  const KEEP = 'API Key 仅保存在本机浏览器中，直接从浏览器发送到你选择的接口；每个接口的 Key 分开保存，换来换去不用重填。';
+  const NOTES = {
+    deepseek: 'DeepSeek：Flash 快且便宜，能看图；Pro 更强、更贵，看不了图。思考与非思考可以用同一个模型。' + KEEP,
+    minimax: 'MiniMax 官网：M4 能看图，始终思考、不能关闭，思考强度分五档。M4 极速版更快，价格是普通版的 2 倍，只对按量付费的 Key 开放。国内站和国际站的 Key 不通用，要和上面的站点一致。' + KEEP,
+    minimaxqw: '千问AI平台上的 MiniMax：要用北京地域的 Key，并先在模型市场里开通 MiniMax-M4。M4 能看图，始终思考、不能关闭，思考强度分五档；没有极速版。' + KEEP,
+    other: '按"思考 / 非思考"切换模型名，可自行修改地址与模型。' + KEEP,
+  };
   function openSettings(app, focus) {
     const s = app.settings;
     const ai = Object.assign({}, s.ai);
@@ -471,7 +480,10 @@
     const prov = h('select', null, Object.entries(SG.PROVIDERS).map(([k, p]) => h('option', { value: k, selected: ai.provider === k }, p.label)));
     const base = h('input', { type: 'text', value: ai.baseUrl });
     // 通过激活密码得到的 Key 不在界面上显示
-    const viaAct = () => !!(s.ai.keyExpire && s.ai.apiKey);
+    // 当前所选接口已保存的内容（各接口分开记，Key 不会混用）
+    const cur = () => (prov.value === s.ai.provider ? s.ai : SG.savedProvider(s.ai, prov.value));
+    const viaAct = () => !!(cur().keyExpire && cur().apiKey);
+    const typed = () => key.value.trim() || (viaAct() ? cur().apiKey : '');
     const key = h('input', { type: 'password', value: viaAct() ? '' : ai.apiKey, placeholder: 'sk-...' });
     const syncKey = () => { key.placeholder = viaAct() ? '已通过激活密码设置（已隐藏）' : 'sk-...'; };
     syncKey();
@@ -481,16 +493,31 @@
     const mThink = { get value() { return mThinkSel.get(); }, set value(v) { mThinkSel.set(v); } };
     const mFast = { get value() { return mFastSel.get(); }, set value(v) { mFastSel.set(v); } };
     const hist = h('input', { type: 'number', value: ai.history, min: 0, max: 20 });
-    const effort = h('select', null, [['low', '低（更快、更省）'], ['high', '高（默认）'], ['max', '最高（更复杂的题）']].map(([v, l]) => h('option', { value: v, selected: (ai.effort || 'high') === v }, l)));
+    const effort = SG.ModelUI.effortSelect(prov.value, ai.effort, null, '');
     const effRow = h('div', { class: 'field' }, h('label', null, '思考强度'), effort);
-    const syncEff = () => {};
+    const site = h('select', { onchange: () => { if (site.value) base.value = site.value; } });
+    const siteRow = h('div', { class: 'field' }, h('label', null, '站点'), site);
+    const note = h('div', { class: 'note' });
+    const thinkRow = h('div', { class: 'field' }, h('label', null, '思考模型'), mThinkSel.el), fastRow = h('div', { class: 'field' }, h('label', null, '非思考模型'), mFastSel.el);
+    const syncProv = () => {
+      const p = SG.PROVIDERS[prov.value], one = SG.ModelUI.caps(prov.value).always;
+      site.innerHTML = '';
+      for (const [v, l] of p.sites || []) site.appendChild(h('option', { value: v }, l));
+      site.value = base.value;
+      siteRow.style.display = p.sites ? '' : 'none';
+      fastRow.style.display = one ? 'none' : '';
+      thinkRow.firstChild.textContent = one ? '模型' : '思考模型';
+      note.textContent = NOTES[prov.value] || NOTES.other;
+      syncKey();
+    };
+    base.addEventListener('input', () => { site.value = base.value; });
     prov.addEventListener('change', () => {
-      const p = SG.PROVIDERS[prov.value];
-      if (p.baseUrl) base.value = p.baseUrl;
-      if (p.modelThink) mThink.value = p.modelThink;
-      if (p.modelFast) mFast.value = p.modelFast;
-      mThinkSel.rebuild(); mFastSel.rebuild();
-      syncEff();
+      const c = cur();
+      base.value = c.baseUrl; mThink.value = c.modelThink; mFast.value = c.modelFast;
+      key.value = viaAct() ? '' : c.apiKey || '';
+      effort.setProvider(prov.value, c.effort);
+      testRes.textContent = '';
+      syncProv();
     });
     const showKey = h('button', { class: 'btn', title: '显示 / 隐藏手动填写的 Key', onclick: () => { key.type = key.type === 'password' ? 'text' : 'password'; } }, '👁');
     const testRes = h('span', { class: 'note' });
@@ -498,7 +525,7 @@
       class: 'btn', onclick: async () => {
         testRes.textContent = '测试中…';
         try {
-          const r = await SG.AIClient.chat({ baseUrl: base.value, apiKey: key.value.trim() || (viaAct() ? s.ai.apiKey : ''), model: mFast.value, provider: prov.value, think: false, messages: [{ role: 'user', content: '只回复两个字：成功' }] });
+          const r = await SG.AIClient.chat({ baseUrl: base.value, apiKey: typed(), model: SG.ModelUI.caps(prov.value).always ? mThink.value : mFast.value, provider: prov.value, think: false, effort: 'low', messages: [{ role: 'user', content: '只回复两个字：成功' }] });
           testRes.textContent = '✓ 连接成功：' + r.content.slice(0, 20);
         } catch (e) { testRes.textContent = '✗ ' + e.message; }
       },
@@ -512,13 +539,13 @@
     const doAct = async () => {
       if (!actPw.value) { actRes.textContent = '请输入激活密码'; return; }
       actRes.textContent = '验证中…';
-      try { await SG.Vault.activate(app, actPw.value); key.value = ''; syncKey(); actPw.value = ''; showAct(); app.emit('settings'); }
+      try { await SG.Vault.activate(app, actPw.value); prov.value = 'deepseek'; prov.dispatchEvent(new Event('change')); key.value = ''; syncKey(); actPw.value = ''; showAct(); app.emit('settings'); }
       catch (e) { actRes.textContent = '✗ ' + e.message; }
     };
     actPw.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); doAct(); } });
     const actRow = h('div', { class: 'field' }, h('label', null, '激活密码'), actPw,
       h('button', { class: 'btn', onclick: doAct }, '激活'),
-      h('button', { class: 'btn', title: '清除本机保存的 Key', onclick: () => { SG.Vault.clear(app); key.value = ''; syncKey(); actRes.textContent = '已清除'; } }, '清除'));
+      h('button', { class: 'btn', title: '清除本机保存的 Key', onclick: () => { if (prov.value === s.ai.provider) SG.Vault.clear(app); else if ((s.ai.saved || {})[prov.value]) { Object.assign(s.ai.saved[prov.value], { apiKey: '', keyExpire: 0 }); app.saveSettings(); } key.value = ''; syncKey(); actRes.textContent = '已清除'; } }, '清除'));
     // ---- 高级调试：连续点击 7 次才展开（生成激活码）
     const gKey = h('input', { type: 'password', placeholder: 'API Key（sk-…）' });
     const gPw = h('input', { type: 'password', placeholder: '激活密码（建议 12 位以上）' });
@@ -560,9 +587,9 @@
     const f = (label, ...kids) => h('div', { class: 'field' }, h('label', null, label), ...kids);
     const body = h('div', null,
       h('h4', { style: { margin: '6px 0' } }, 'AI 辅助作图'),
-      f('接口', prov), f('接口地址', base), f('API Key', key, showKey),
-      f('思考模型', mThinkSel.el), f('非思考模型', mFastSel.el), effRow, f('记忆轮数', hist),
-      h('div', { class: 'note' }, 'DeepSeek：模型可填 deepseek-flash（默认，快且便宜）或 deepseek-v4-pro（更强、更贵），思考与非思考可以用同一个模型；"开启 / 关闭思考"通过 thinking 参数切换，思考强度对应 reasoning_effort。OpenAI 及其他兼容接口按"思考 / 非思考"切换模型名，可自行修改地址与模型。API Key 仅保存在本机浏览器（localStorage）中，直接从浏览器发送到你选择的接口。'),
+      f('接口', prov), siteRow, f('接口地址', base), f('API Key', key, showKey),
+      thinkRow, fastRow, effRow, f('记忆轮数', hist),
+      note,
       h('div', { class: 'btnrow' }, test, testRes),
       actRow, h('div', { style: { marginLeft: '96px' } }, actRes),
       advHead, advBody,
@@ -571,9 +598,12 @@
       f('标签字号', fsz), f('线宽倍数', lsc), f('被遮挡的线', hid),
       f('吸附网格', snap, h('span', { class: 'note' }, '步长'), snapStep),
       f('网格间距', gridStep), f('新建点显示标签', labelNew), f('显示顶点圆点', dots));
+    syncProv();
     UI.modal('设置', body, [{ label: '取消', value: null }, {
       label: '保存', primary: true, onClick: () => {
-        Object.assign(s.ai, { provider: prov.value, baseUrl: base.value.trim(), apiKey: key.value.trim() || (viaAct() ? s.ai.apiKey : ''), keyExpire: key.value.trim() ? 0 : s.ai.keyExpire || 0, modelThink: mThink.value.trim(), modelFast: mFast.value.trim(), effort: effort.value, history: +hist.value || 0 });
+        const k = typed(), exp = key.value.trim() ? 0 : cur().keyExpire || 0, one = SG.ModelUI.caps(prov.value).always;
+        SG.switchProvider(s.ai, prov.value);
+        Object.assign(s.ai, { baseUrl: base.value.trim(), apiKey: k, keyExpire: exp, modelThink: mThink.value.trim(), modelFast: (one ? mThink : mFast).value.trim(), effort: effort.value, history: +hist.value || 0 });
         Object.assign(v, { fontSize: +fsz.value || 17, lineScale: +lsc.value || 1, hiddenMode: hid.value, snapGrid: snap.checked, snapStep: +snapStep.value || 0.5, gridStep: +gridStep.value || 1, labelNew: labelNew.checked, showDots: dots.checked });
         app.saveSettings();
         app.render();

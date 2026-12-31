@@ -19,11 +19,11 @@
       app.saveSettings();
     }
     const d = (ai.problem && ai.problem[step]) || {};
-    const ds = ai.provider === 'deepseek';
+    const ds = ai.provider === 'deepseek', M = SG.ModelUI;
     return {
-      model: d.model || (ds ? (step === 'rec' ? 'deepseek-flash' : 'deepseek-v4-pro') : step === 'rec' ? ai.modelFast : ai.modelThink),
-      think: d.think != null ? d.think : step !== 'rec',
-      effort: d.effort || 'high',
+      model: M.modelFor(ai.provider, d.model || (ds ? (step === 'rec' ? 'deepseek-flash' : 'deepseek-v4-pro') : step === 'rec' ? ai.modelFast : ai.modelThink)),
+      think: M.caps(ai.provider).always || (d.think != null ? d.think : step !== 'rec'),
+      effort: M.effortFor(ai.provider, d.effort || 'high'),
     };
   }
   function saveStep(app, step, v) {
@@ -37,7 +37,8 @@
     const ds = app.settings.ai.provider === 'deepseek';
     const model = SG.ModelUI.select(d.model, { provider: () => app.settings.ai.provider, known: () => SG.ModelUI.known(app), flashOnly: flashOnly && ds });
     const think = h('select', null, h('option', { value: '0', selected: !d.think }, '关闭思考'), h('option', { value: '1', selected: !!d.think }, '开启思考'));
-    const effort = SG.ModelUI.effortSelect(d.effort);
+    if (SG.ModelUI.caps(app.settings.ai.provider).always) { think.disabled = true; think.title = '这个模型始终思考，不能关闭'; }
+    const effort = SG.ModelUI.effortSelect(app.settings.ai.provider, d.effort);
     const sync = () => { effort.disabled = think.value !== '1'; effort.title = effort.disabled ? '开启思考后才能选择思考强度' : '思考强度：越高想得越久、越仔细，也更慢、更贵'; };
     think.addEventListener('change', sync);
     sync();
