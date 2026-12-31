@@ -5,7 +5,7 @@ const assert = require('assert');
 const shots = process.argv[2];
 (async () => {
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
-  const page = await (await b.newContext({ viewport: { width: 1400, height: 900 }, hasTouch: true })).newPage();
+  const page = await (await b.newContext({ viewport: { width: 1460, height: 936 }, hasTouch: true })).newPage();
   page.setDefaultTimeout(6000);
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('file://' + path.resolve(__dirname, '..', 'index.html')); await page.evaluate(() => localStorage.clear()); await page.reload();

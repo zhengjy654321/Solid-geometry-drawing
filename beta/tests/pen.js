@@ -5,7 +5,7 @@ const assert = require('assert');
 const shots = process.argv[2];
 (async () => {
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
-  const ctx = await b.newContext({ viewport: { width: 1300, height: 850 }, hasTouch: true });
+  const ctx = await b.newContext({ viewport: { width: 1360, height: 886 }, hasTouch: true });
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
   const errors = [];

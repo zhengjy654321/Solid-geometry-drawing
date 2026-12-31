@@ -39,9 +39,12 @@
   const flyout = document.getElementById('flyout');
   let flyCat = null;
   function buildToolbar() {
+    const isOn = (c) => !!(app.ink.on ? c.id === 'pen' : c.tools.includes(ui.toolId) || (c.sub && c.sub.tools.includes(ui.toolId)));
+    const had = [...toolbar.querySelectorAll('.cat')];
+    if (had.length === SG.Tools.CATS.length) { had.forEach((b, i) => b.classList.toggle('active', isOn(SG.Tools.CATS[i]))); return; }
     toolbar.innerHTML = '';
     for (const c of SG.Tools.CATS) {
-      const active = app.ink.on ? c.id === 'pen' : c.tools.includes(ui.toolId) || (c.sub && c.sub.tools.includes(ui.toolId));
+      const active = isOn(c);
       const b = h('button', { class: 'cat' + (active ? ' active' : '') + (c.tools.length === 1 && !c.sub ? ' single' : ''), title: c.label, html: '<svg viewBox="0 0 24 24">' + SG.Tools.ICONS[c.id] + '</svg><span>' + c.label + '</span>' });
       b.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -56,7 +59,7 @@
   }
   function toolBtn(id) {
     const t = SG.Tools.byId[id];
-    return h('button', { class: 'tool' + (ui.toolId === id ? ' active' : ''), onclick: () => { closeFly(); ui.setTool(id); } }, h('div', null, h('b', null, t.label), t.desc ? h('small', null, t.desc) : null));
+    return h('button', { class: 'tool' + (ui.toolId === id ? ' active' : ''), onclick: () => { closeFly(); ui.setTool(id); } }, SG.Tools.MINI[id.replace('tpl_', '')] && id.startsWith('tpl_') ? h('span', { class: 'mini', html: '<svg viewBox="0 0 24 24">' + SG.Tools.MINI[id.replace('tpl_', '')] + '</svg>' }) : null, h('div', null, h('b', null, t.label), t.desc ? h('small', null, t.desc) : null));
   }
   function openFly(c, btn) {
     flyCat = c.id;
@@ -127,7 +130,7 @@
       }
     }
     const wp = h('div', { class: 'opt wp dropdown' },
-      h('span', { style: { color: '#6b7785' } }, '工作面：'),
+      h('span', { style: { color: 'var(--muted)' } }, '工作面：'),
       h('button', { class: 'dd-toggle', style: { border: 'none' } }, app.figs.tag() + app.workPlaneLabel() + ' ▾'),
       h('div', { class: 'dd-menu', style: { right: 0, left: 'auto' } }, workButtons()),
       // 工作面不是默认底面时会显示参考网格，这里可以直接开关（与"显示 → 工作面网格"是同一个设置）
@@ -144,14 +147,21 @@
       checks.appendChild(h('label', null, h('input', { type: 'checkbox', checked: app.view[k] !== false && !!app.view[k], onchange: (e) => { app.view[k] = e.target.checked; app.saveSettings(); if (k === 'workGrid') buildToolOpts(); app.render(); } }), label));
     }
     checks.appendChild(h('div', { class: 'sep' }));
-    checks.appendChild(h('div', { class: 'row', style: { color: '#6b7785' } }, '被遮挡的线：'));
+    checks.appendChild(h('div', { class: 'row', style: { color: 'var(--muted)' } }, '被遮挡的线：'));
     for (const [k, label] of [['dashed', '虚线'], ['hide', '隐藏'], ['solid', '实线']]) {
       checks.appendChild(h('label', null, h('input', { type: 'radio', name: 'hidmode', checked: app.view.hiddenMode === k, onchange: () => { app.view.hiddenMode = k; app.saveSettings(); app.render(); } }), label));
     }
   }
+  /** 菜单超出屏幕右边时往左挪 */
+  function fitMenu(dd) {
+    const m = dd.querySelector('.dd-menu');
+    m.style.marginLeft = '';
+    const over = dd.getBoundingClientRect().left + m.offsetWidth + 8 - window.innerWidth;
+    if (over > 0) m.style.marginLeft = -over + 'px';
+  }
   for (const dd of document.querySelectorAll('.dropdown')) {
     dd.addEventListener('click', (e) => {
-      if (e.target.closest('.dd-toggle')) { e.stopPropagation(); const open = dd.classList.contains('open'); for (const d of document.querySelectorAll('.dropdown.open')) d.classList.remove('open'); if (!open) dd.classList.add('open'); }
+      if (e.target.closest('.dd-toggle')) { e.stopPropagation(); const open = dd.classList.contains('open'); for (const d of document.querySelectorAll('.dropdown.open')) d.classList.remove('open'); if (!open) { dd.classList.add('open'); fitMenu(dd); } }
     });
   }
   toolopts.addEventListener('click', (e) => {
@@ -224,6 +234,8 @@
 
   // ------------------------------------------------------------ 标签页
   function switchTab(name) {
+    const tabs = [...document.querySelectorAll('#side .tabs button[data-tab]')], at = (n) => tabs.findIndex((b) => b.dataset.tab === n);
+    document.getElementById('side').dataset.dir = at(name) >= at(curTab()) ? 'r' : 'l'; // 内容从哪边滑进来
     for (const b of document.querySelectorAll('#side .tabs button')) b.classList.toggle('active', b.dataset.tab === name);
     for (const p of document.querySelectorAll('#side .pane')) p.classList.toggle('active', p.id === 'pane-' + name);
     refreshPanels();
@@ -272,8 +284,9 @@
 
   // 空画布提示
   const stage = document.getElementById('stage');
-  const hello = h('div', { style: { position: 'absolute', left: '50%', top: '42%', transform: 'translate(-50%,-50%)', textAlign: 'center', color: '#8a96a3', pointerEvents: 'none', lineHeight: '2', fontSize: '14px' } },
-    h('div', { style: { fontSize: '20px', color: '#5b6b7c', marginBottom: '6px' } }, '开始画图'),
+  const hello = h('div', { class: 'hello' },
+    h('div', { class: 'hello-pic', html: '<svg viewBox="0 0 24 24">' + SG.Tools.ICONS.solid + '</svg>' }),
+    h('div', { class: 'hello-t' }, '开始画图'),
     h('div', null, '① 左侧 "立体" / "平面图形" 中选择常用图形，一键生成'),
     h('div', null, '② 或用 "面 → 多边形" 在底面上画出底面，再 "拉伸成柱 / 收成锥"'),
     h('div', null, '③ 选中对象后，画布下方会出现快捷操作；右上角 "AI 辅助" 可用文字描述作图，或和 AI 讨论题目'),
@@ -361,5 +374,6 @@
   refreshPanels();
   welcome();
   ui.updateStatus();
+  SG.Motion.start(app);
   app.render();
 })(globalThis.SG = globalThis.SG || {});

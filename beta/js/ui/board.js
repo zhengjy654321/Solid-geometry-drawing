@@ -131,6 +131,7 @@
     refresh() {
       this.memo.clear();
       this.app.canvas.parentElement.style.background = this.on ? this.cfg.bg : '';
+      document.body.style.background = this.on ? this.cfg.bg : '';
       document.body.classList.toggle('board-dark', this.on && this.dark);
       this.app.ink.syncBar();
       this.app.render();

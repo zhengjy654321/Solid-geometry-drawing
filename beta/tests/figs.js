@@ -4,7 +4,7 @@ const path = require('path');
 const assert = require('assert');
 (async () => {
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
-  const page = await b.newPage({ viewport: { width: 1400, height: 900 } });
+  const page = await b.newPage({ viewport: { width: 1460, height: 936 } });
   page.setDefaultTimeout(8000);
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('file://' + path.resolve(__dirname, '..', 'index.html'));

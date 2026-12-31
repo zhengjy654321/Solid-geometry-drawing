@@ -536,18 +536,49 @@
   tool({ id: 'pinAll', label: '🔒 全部锁定', desc: '防误碰：现有的图形都点不中、转不动，之后新画的图不受影响', action: true, activate: (app) => { if (!app.S.objects.length) return UI.toast('画布上还没有图形'); app.figs.ensure(); app.figs.setPin(app.figs.list.map((f) => f.id), true); UI.toast('已全部锁定', 'ok'); } });
   tool({ id: 'unpinAll', label: '🔓 全部解锁', desc: '锁定的图形都恢复成可以选中、旋转的', action: true, activate: (app) => { const l = app.figs.list.filter((f) => f.pin); if (!l.length) return UI.toast('没有锁定的图形'); app.figs.setPin(l.map((f) => f.id), false); UI.toast('已全部解锁', 'ok'); } });
 
+  // 图标：淡色面 + 圆头线条，被挡住的线用虚线（和画出来的图形一致）
+  const pic = (vis, hid, face, more) => (face ? '<path d="' + face + '" fill="currentColor" fill-opacity=".13"/>' : '') + (hid ? '<path d="' + hid + '" fill="none" stroke="currentColor" stroke-opacity=".6" stroke-width="1.2" stroke-dasharray="1.6 2.1" stroke-linecap="round"/>' : '') + '<path d="' + vis + '" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>' + (more || '');
+  const dot = (x, y, r) => '<circle cx="' + x + '" cy="' + y + '" r="' + (r || 1.9) + '" fill="currentColor"/>';
+  const OVAL = 'a7.5 2.6 0 0 1 15 0', BALL = 'M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0';
   const ICONS = {
-    select: '<path d="M6 3l12 9-6 1 3 7-3 1-3-7-4 4z" fill="currentColor"/>',
-    point: '<circle cx="12" cy="12" r="3.5" fill="currentColor"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-dasharray="2 2.5"/>',
-    line: '<path d="M4 19L20 5" stroke="currentColor" stroke-width="2"/><circle cx="4" cy="19" r="2.2" fill="currentColor"/><circle cx="20" cy="5" r="2.2" fill="currentColor"/>',
-    plane: '<path d="M3 16l6-9h12l-6 9z" fill="#cfe1f7" stroke="currentColor" stroke-width="1.6"/>',
-    shape2d: '<path d="M4 19h16L12 5z" fill="none" stroke="currentColor" stroke-width="1.8"/>',
-    solid: '<path d="M5 8h10v10H5z M5 8l4-4h10l-4 4 M19 4v10l-4 4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5 18l4-4h10M9 4v10" stroke="currentColor" stroke-dasharray="2 2"/>',
-    sphere: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><ellipse cx="12" cy="12" rx="8.5" ry="3" fill="none" stroke="currentColor" stroke-dasharray="2 2"/>',
-    section: '<path d="M4 9l8-5 8 5v8l-8 4-8-4z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4 13l8-3 8 3-8 4z" fill="#f8c77a" stroke="#d07a00" stroke-width="1.2"/>',
-    measure: '<path d="M3 17L17 3l4 4L7 21z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2" stroke="currentColor" stroke-width="1.4"/>',
-    text: '<path d="M5 6V4h14v2M12 4v16M9 20h6" fill="none" stroke="currentColor" stroke-width="2"/>',
-    mark: '<path d="M5 19V5M5 19h14" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M5 13h6v6" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+    select: pic('M5.3 4.3l13.6 5.4c.8.3.8 1.4 0 1.7l-5.4 1.9-2 5.5c-.3.8-1.4.8-1.7 0L4.2 5.4c-.3-.7.4-1.4 1.1-1.1z', '', 'M5.3 4.3l13.6 5.4c.8.3.8 1.4 0 1.7l-5.4 1.9-2 5.5c-.3.8-1.4.8-1.7 0L4.2 5.4c-.3-.7.4-1.4 1.1-1.1z'),
+    point: '<circle cx="12" cy="12" r="8" fill="currentColor" fill-opacity=".12"/>' + pic('M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3', '', '', dot(12, 12, 3)),
+    line: pic('M5 18.5L19 5.5', '', '', dot(5, 18.5, 2.3) + dot(19, 5.5, 2.3)),
+    plane: pic('M8.2 6.5h12.3L15.8 17.5H3.5z', '', 'M8.2 6.5h12.3L15.8 17.5H3.5z', dot(12, 12, 1.4)),
+    shape2d: pic('M12 4.2l8.6 14.9H3.4z', '', 'M12 4.2l8.6 14.9H3.4z'),
+    solid: pic('M4 8.5h11v11H4zM4 8.5l5-4.3h11l-5 4.3M20 4.2v11l-5 4.3', 'M9 4.2v11h11M9 15.2l-5 4.3', 'M4 8.5h11v11H4z'),
+    sphere: pic(BALL + 'M3.5 12a8.5 2.9 0 0 0 17 0', 'M3.5 12a8.5 2.9 0 0 1 17 0', BALL, dot(12, 12, 1.2)),
+    section: pic('M12 3l8 4.4v9.2L12 21l-8-4.4V7.4zM4 7.4l8 4.4 8-4.4M12 11.8V21', '', '', '<path d="M4 13.2l8-3.4 8 3.4-8 3.8z" fill="#f59f45" fill-opacity=".5" stroke="#c96a10" stroke-width="1.3" stroke-linejoin="round"/>'),
+    measure: pic('M3.6 16.4L16.4 3.6a1.4 1.4 0 0 1 2 0l2 2a1.4 1.4 0 0 1 0 2L7.6 20.4a1.4 1.4 0 0 1-2 0l-2-2a1.4 1.4 0 0 1 0-2zM7.4 12.6l1.9 1.9M10.3 9.7l2.7 2.7M13.2 6.8l1.9 1.9', '', 'M3.6 16.4L16.4 3.6l4 4L7.6 20.4z'),
+    text: pic('M5 7.2V5h14v2.2M12 5v14M9.2 19h5.6'),
+    mark: pic('M5 4v15h15M5 13.5h5.5V19', 'M9 8.5c4 .2 6.5 2.7 7 6.5', 'M5 13.5h5.5V19H5z', dot(9, 8.5, 1.5)),
+  };
+  /** 选图形的菜单里，每种图形的小图 */
+  const MINI = {
+    cube: ICONS.solid,
+    cuboid: pic('M2.5 10h13v8h-13zM2.5 10l5.5-4.500h13L15.5 10M21 5.500v8L15.5 18', 'M8 5.500v8h13M8 13.500L2.5 18', 'M2.5 10h13v8h-13z'),
+    prism: pic('M4 6.500l9 3 7-4.500zM4 6.500V17l9 3.500V9.500M13 20.500l7-4.500V5', 'M4 17l16-1', 'M4 6.500l9 3v11L4 17z'),
+    pyramid: pic('M12 3L3 16l7 4.500L21 16zM12 3l-2 17.5', 'M3 16l11-4 7 4M12 3l2 9', 'M12 3L3 16l7 4.500z'),
+    rectPyramid: pic('M9 3L4 19.500h11l5-5zM9 3l6 16.5', 'M9 3v11.500h11M9 14.500l-5 5', 'M9 3L4 19.500h11z'),
+    frustum: pic('M8 6l5 2 4-2-5-2zM8 6L3 16l8 5 10-5-4-10M13 8l-2 13', 'M3 16l10-4 8 4M12 4l1 8', 'M8 6l5 2-2 13-8-5z'),
+    tetra: pic('M11 3L3 17l10 4 8-6zM11 3l2 18', 'M3 17l18-2', 'M11 3L3 17l10 4z'),
+    corner: pic('M9 3L3 20l18-4z', 'M9 14V3M9 14l-6 6M9 14l12 2', 'M9 3L3 20l18-4z'),
+    bienao: pic('M5 3v13l8 5 8-7zM5 3l8 18', 'M5 16l16-2', 'M5 3v13l8 5z'),
+    qiandu: pic('M3 9v10.500h10.500zM3 9l7.5-5L21 14.500l-7.5 5', 'M10.5 4v10.500H21M10.5 14.500L3 19.5', 'M3 9v10.500h10.500z'),
+    cylinder: pic('M4.5 6a7.5 2.6 0 1 0 15 0a7.5 2.6 0 1 0-15 0M4.5 6v12a7.5 2.6 0 0 0 15 0V6', 'M4.5 18' + OVAL, 'M4.5 6a7.5 2.6 0 0 0 15 0v12a7.5 2.6 0 0 1-15 0z'),
+    cone: pic('M12 3L4.5 18a7.5 2.6 0 0 0 15 0z', 'M4.5 18' + OVAL, 'M12 3L4.5 18a7.5 2.6 0 0 0 15 0z'),
+    coneFrustum: pic('M8 5a4 1.5 0 1 0 8 0a4 1.5 0 1 0-8 0M8 5L4.5 18a7.5 2.6 0 0 0 15 0L16 5', 'M4.5 18' + OVAL, 'M8 5a4 1.5 0 0 0 8 0l3.5 13a7.5 2.6 0 0 1-15 0z'),
+    sphere: ICONS.sphere,
+    triEq: ICONS.shape2d,
+    triRight: pic('M5 4v15.500h15.500zM5 16h3.500v3.5', '', 'M5 4v15.500h15.500z'),
+    triIso: pic('M12 3l6.5 17h-13z', '', 'M12 3l6.5 17h-13z'),
+    square: pic('M4.5 4.500h15v15h-15z', '', 'M4.5 4.500h15v15h-15z'),
+    rect: pic('M3 7h18v10.500H3z', '', 'M3 7h18v10.500H3z'),
+    regPoly: pic('M7.5 4.200h9L21 12l-4.5 7.800h-9L3 12z', '', 'M7.5 4.200h9L21 12l-4.5 7.800h-9L3 12z'),
+    parallelogram: pic('M7.5 6h14l-5 12h-14z', '', 'M7.5 6h14l-5 12h-14z'),
+    rhombus: pic('M12 3.500l7.5 8.5-7.5 8.500L4.5 12z', '', 'M12 3.500l7.5 8.5-7.5 8.500L4.5 12z'),
+    trapezoid: pic('M8 6h8l5 12H3z', '', 'M8 6h8l5 12H3z'),
+    circle: pic(BALL, '', BALL, dot(12, 12, 1.5)),
   };
   const CATS = [
     { id: 'select', label: '选择', tools: ['select', 'lassoSel', 'selAll', 'pinAll', 'unpinAll'] },
@@ -563,5 +594,5 @@
     { id: 'text', label: '文字', tools: ['text'] },
   ];
 
-  SG.Tools = { byId, CATS, ICONS, openTemplate, workRef };
+  SG.Tools = { byId, CATS, ICONS, MINI, openTemplate, workRef };
 })(globalThis.SG = globalThis.SG || {});

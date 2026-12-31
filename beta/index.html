@@ -7,7 +7,7 @@
   <script>window.SG_PREFIX = 'sgbeta.'; // 测试版单独保存数据，转正时删除本行</script>
   <script>
     // 浏览器会把旧网页留 10 分钟：打开时核对版本，旧了就自动换成最新的（每个新版本只换一次，不会反复刷新）
-    window.SG_VER = "68f63ac11298c229";
+    window.SG_VER = "6e1297e954b5df77";
     if (/^http/.test(location.protocol)) (async function () {
       try {
         var r = await fetch('version.txt', { cache: 'no-store' }), v = r.ok ? (await r.text()).trim() : '';
@@ -18,11 +18,13 @@
       } catch (e) { /* 断网时照常使用 */ }
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=68f63ac11298c229">
+  <link rel="stylesheet" href="css/fonts.css?v=6e1297e954b5df77">
+  <link rel="stylesheet" href="css/style.css?v=6e1297e954b5df77">
+  <link rel="stylesheet" href="css/glass.css?v=6e1297e954b5df77">
 </head>
 <body>
   <header id="topbar">
-    <div class="brand"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 8l8-4 8 4v8l-8 4-8-4z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 8l8 4 8-4M12 12v8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>立体几何绘图器</span><em class="beta">测试版</em></div>
+    <div class="brand"><svg viewBox="0 0 28 28" width="28" height="28"><defs><linearGradient id="lg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3f8cff"/><stop offset="1" stop-color="#1b48b8"/></linearGradient></defs><rect x="1" y="1" width="26" height="26" rx="8" fill="url(#lg1)"/><path d="M14 6.200l6.8 3.7-6.8 3.8-6.8-3.800z" fill="#fff" fill-opacity=".95"/><path d="M7.2 11.300l6.2 3.400v7.100l-6.2-3.500z" fill="#fff" fill-opacity=".62"/><path d="M20.8 11.300l-6.2 3.400v7.100l6.2-3.500z" fill="#fff" fill-opacity=".34"/></svg><span>立体几何绘图器</span><em class="beta">测试版</em></div>
     <div class="group">
       <button data-act="new" title="新建：空白画板，或从题目新建">新建</button>
       <button data-act="open" title="打开 .json 文件">打开</button>
@@ -65,7 +67,7 @@
       <button data-act="ai" class="accent" title="AI 辅助作图">✦ AI 辅助</button>
       <button data-act="togglePanel" id="btnPanel" title="显示 / 收起右侧面板">☰ 面板</button>
       <button data-act="settings" title="设置">⚙ 设置</button>
-      <button data-act="help" title="使用说明">?</button>
+      <button data-act="help" title="使用说明"><span class="q">?</span></button>
     </div>
   </header>
 
@@ -113,50 +115,51 @@
   <input type="file" id="fileInput" accept=".json,application/json" class="hidden">
 
   <!-- 核心（无 DOM 依赖） -->
-  <script src="js/core/vec.js?v=68f63ac11298c229"></script>
-  <script src="js/core/exact.js?v=68f63ac11298c229"></script>
-  <script src="js/core/style.js?v=68f63ac11298c229"></script>
-  <script src="js/core/scene.js?v=68f63ac11298c229"></script>
-  <script src="js/core/solids.js?v=68f63ac11298c229"></script>
-  <script src="js/core/measure.js?v=68f63ac11298c229"></script>
-  <script src="js/core/commands.js?v=68f63ac11298c229"></script>
-  <script src="js/core/textvars.js?v=68f63ac11298c229"></script>
-  <script src="js/core/shapes.js?v=68f63ac11298c229"></script>
+  <script src="js/core/vec.js?v=6e1297e954b5df77"></script>
+  <script src="js/core/exact.js?v=6e1297e954b5df77"></script>
+  <script src="js/core/style.js?v=6e1297e954b5df77"></script>
+  <script src="js/core/scene.js?v=6e1297e954b5df77"></script>
+  <script src="js/core/solids.js?v=6e1297e954b5df77"></script>
+  <script src="js/core/measure.js?v=6e1297e954b5df77"></script>
+  <script src="js/core/commands.js?v=6e1297e954b5df77"></script>
+  <script src="js/core/textvars.js?v=6e1297e954b5df77"></script>
+  <script src="js/core/shapes.js?v=6e1297e954b5df77"></script>
   <!-- 渲染 -->
-  <script src="js/render/camera.js?v=68f63ac11298c229"></script>
-  <script src="js/render/renderer.js?v=68f63ac11298c229"></script>
-  <script src="js/render/backend.js?v=68f63ac11298c229"></script>
+  <script src="js/render/camera.js?v=6e1297e954b5df77"></script>
+  <script src="js/render/renderer.js?v=6e1297e954b5df77"></script>
+  <script src="js/render/backend.js?v=6e1297e954b5df77"></script>
   <!-- 界面 -->
-  <script src="js/lib/marked.min.js?v=68f63ac11298c229"></script>
-  <script src="js/lib/purify.min.js?v=68f63ac11298c229"></script>
-  <script src="js/core/figs.js?v=68f63ac11298c229"></script>
-  <script src="js/core/flat.js?v=68f63ac11298c229"></script>
-  <script src="js/core/params.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/dom.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/md.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/app.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/tools.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/toolprefs.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/interact.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/quick.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/panels.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/textui.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/joystick.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/viewctl.js?v=68f63ac11298c229"></script>
-  <script src="js/ai/prompt.js?v=68f63ac11298c229"></script>
-  <script src="js/ai/client.js?v=68f63ac11298c229"></script>
-  <script src="js/ai/keys.js?v=68f63ac11298c229"></script>
-  <script src="js/ai/vault.js?v=68f63ac11298c229"></script>
-  <script src="js/ai/problem.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/actions.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/controls.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/hud.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/models.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/ai-panel.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/problem-ui.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/board.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/ink-ai.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/ink.js?v=68f63ac11298c229"></script>
-  <script src="js/ui/main.js?v=68f63ac11298c229"></script>
+  <script src="js/lib/marked.min.js?v=6e1297e954b5df77"></script>
+  <script src="js/lib/purify.min.js?v=6e1297e954b5df77"></script>
+  <script src="js/core/figs.js?v=6e1297e954b5df77"></script>
+  <script src="js/core/flat.js?v=6e1297e954b5df77"></script>
+  <script src="js/core/params.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/dom.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/md.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/app.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/tools.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/toolprefs.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/interact.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/quick.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/panels.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/textui.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/joystick.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/viewctl.js?v=6e1297e954b5df77"></script>
+  <script src="js/ai/prompt.js?v=6e1297e954b5df77"></script>
+  <script src="js/ai/client.js?v=6e1297e954b5df77"></script>
+  <script src="js/ai/keys.js?v=6e1297e954b5df77"></script>
+  <script src="js/ai/vault.js?v=6e1297e954b5df77"></script>
+  <script src="js/ai/problem.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/actions.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/controls.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/hud.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/models.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/ai-panel.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/problem-ui.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/board.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/ink-ai.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/ink.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/motion.js?v=6e1297e954b5df77"></script>
+  <script src="js/ui/main.js?v=6e1297e954b5df77"></script>
 </body>
 </html>

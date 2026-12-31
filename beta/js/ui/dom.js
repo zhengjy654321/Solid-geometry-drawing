@@ -28,7 +28,9 @@
     const box = document.getElementById('toast');
     const t = h('div', { class: 't ' + (type || '') }, msg);
     box.appendChild(t);
-    setTimeout(() => t.remove(), ms || (type === 'err' ? 4200 : 2200));
+    const life = ms || (type === 'err' ? 4200 : 2200);
+    setTimeout(() => t.classList.add('out'), life - 220);
+    setTimeout(() => t.remove(), life);
   }
 
   /** 打开模态框。buttons: [{label, primary, value, onClick(close)}]，返回 Promise<value> */

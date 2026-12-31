@@ -91,11 +91,10 @@
       this.btnList = h('button', { class: 'btn', title: '对话记录', onclick: () => this.toggleList() }, '记录');
       this.btnCmd = h('button', { class: 'btn', title: '手动输入 / 粘贴作图指令', onclick: () => this.manual() }, '指令');
       p.appendChild(h('div', { class: 'ai-head' },
-        this.swMode, this.swThink,
+        this.swMode,
         h('span', { style: { flex: 1 } }),
         h('button', { class: 'btn', title: '开启新对话（当前对话会保存在记录中）', onclick: () => this.newChat() }, '新对话'),
-        this.btnList, this.btnCmd,
-        h('div', { class: 'ai-model' }, h('span', null, '模型'), this.modelSel.el, this.effSel)));
+        this.btnList, this.btnCmd));
       this.log = h('div', { class: 'ai-log' });
       this.list = h('div', { class: 'ai-list', style: { display: 'none' } });
       p.appendChild(this.log);
@@ -115,7 +114,11 @@
       this.targets = null; // 正在问的图形：null 为自动（当前图形），否则为选定的图形 id
       this.app.on('draw', () => this.syncFigs());
       this.hint = h('span', { class: 'grow' });
-      p.appendChild(h('div', { class: 'ai-input' }, this.figRow, this.input, h('div', { class: 'row' }, this.problemLbl, this.boardLbl, this.hint, this.sendBtn)));
+      // 输入框、模型、思考开关放在一起，固定在底部；上面只有聊天记录滚动
+      p.appendChild(h('div', { class: 'ai-input' }, h('div', { class: 'ai-composer' }, this.figRow, this.input,
+        h('div', { class: 'row ai-opts' }, this.problemLbl, this.boardLbl, this.hint),
+        h('div', { class: 'ai-model' }, h('span', null, '模型'), this.modelSel.el, this.effSel),
+        h('div', { class: 'row ai-send' }, this.swThink, h('span', { style: { flex: 1 } }), this.sendBtn))));
       this.updateModel();
       this.syncMode();
       this.syncProblem();
