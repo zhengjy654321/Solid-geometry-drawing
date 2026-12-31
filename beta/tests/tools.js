@@ -22,6 +22,14 @@ const shots = process.argv[2];
   const fresh = async () => { await ev(() => { SG.app.ui.setTool('select'); SG.app.S.clear(); SG.AIPrompt.execute(SG.app, [{ op: 'solid', shape: 'cube', a: 2 }, { op: 'labels', show: true }]); SG.app.setView(32, 18); }); await wait(120); };
   const last = () => ev(() => { const S = SG.app.S, o = S.objects[S.objects.length - 1]; return [o.type, S.displayName(o)]; });
   const bar = () => page.textContent('#pickbar .lt');
+  step('默认：设工作面、视角基准面、拉伸等用完退出，其余接着用');
+  const isOnce = (id) => ev((id) => SG.ToolPrefs.isOnce(SG.app, id), id);
+  for (const id of ['setWork', 'setViewBase', 'extrudePrism', 'circumSphere', 'fold', 'm_mVolume']) assert.ok(await isOnce(id), id);
+  for (const id of ['point', 'segment', 'midpoint', 'section', 'm_mLength', 'text', 'lassoSel']) assert.ok(!(await isOnce(id)), id);
+  await fresh(); await tool('setViewBase'); await at('V.lerp(V.mid(P("A"),P("B1")),P("B"),0.12)'); assert.strictEqual((await st()).tool, 'select');
+  await tool('setViewBase'); await page.click('#toolopts button.once'); assert.ok(!(await isOnce('setViewBase'))); await at('V.lerp(V.mid(P("A"),P("B1")),P("B"),0.12)'); assert.strictEqual((await st()).tool, 'setViewBase', '可以改成接着用');
+  await wait(300); await page.reload(); await wait(200); assert.ok(!(await isOnce('setViewBase')), '改过的会记住');
+  const defN = await ev(() => { SG.app.setViewBase(null); const a = SG.ToolPrefs.groups().flatMap((g) => g.ids); const n = a.filter((i) => SG.ToolPrefs.isOnce(SG.app, i)).length + 1; SG.ToolPrefs.set(SG.app, a, false); return n; });
   await fresh();
 
   step('上一步：选错了可以退回，不用退出重来');
@@ -68,9 +76,10 @@ const shots = process.argv[2];
   await page.click('#toolopts button.once'); assert.ok(await ev(() => SG.app.settings.once.midpoint)); await at('V.lerp(P("B"),P("C"),0.4)'); s = await st(); assert.strictEqual(s.tool, 'select'); assert.strictEqual(await ev(() => SG.app.selected()[0].type), 'point', '结果仍选中');
   await tool('parallel'); await page.click('#toolopts button.once-all');
   if (shots) await page.screenshot({ path: shots + '/t2.png' });
-  const cnt = () => ev(() => Object.keys(SG.app.settings.once).length), total = await ev(() => SG.ToolPrefs.groups().flatMap((g) => g.ids).length); assert.ok(total > 50);
+  const cnt = () => ev(() => SG.ToolPrefs.groups().flatMap((g) => g.ids).filter((i) => SG.ToolPrefs.isOnce(SG.app, i)).length), total = await ev(() => SG.ToolPrefs.groups().flatMap((g) => g.ids).length); assert.ok(total > 50);
   await page.click('.tp button:text-is("全选")'); assert.strictEqual(await cnt(), total); await page.click('.tp button:text-is("反选")'); assert.strictEqual(await cnt(), 0);
   await page.click('.tp-h:has-text("度量") input'); const g = await ev(() => SG.ToolPrefs.groups().find((x) => x.label === '度量').ids.length); assert.strictEqual(await cnt(), g);
+  await page.click('.tp button:text-is("恢复默认")'); assert.strictEqual(await cnt(), defN);
   await page.click('.tp button:text-is("全选")'); await page.click('#modal .foot button.primary');
   // 自动退出后，"下一层"仍可用，并且换完还是退出状态
   await tool('setWork'); await at(face); assert.strictEqual((await st()).tool, 'select'); const w2 = await ev(() => SG.app.workPlaneLabel()); await page.click('#pickbar button.nl'); await wait(); assert.notStrictEqual(await ev(() => SG.app.workPlaneLabel()), w2); assert.strictEqual((await st()).tool, 'select');
