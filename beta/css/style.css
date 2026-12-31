@@ -473,3 +473,42 @@ html.native body { padding-top: env(safe-area-inset-top, 0px); box-sizing: borde
 .ai-read { background: #f7f5ff; border-radius: 6px; padding: 6px 10px; margin: 8px 0; white-space: pre-wrap; }
 @media (max-width: 700px) { #aipill { top: auto; bottom: 84px; } #aibox { left: 10px; right: 10px; width: auto; top: auto; bottom: 84px; max-height: 38%; } }
 #ink.on.pan { cursor: grab; }
+
+/* ---------------- 固定到二维的图形 */
+.figpin { position: absolute; left: 0; top: 0; z-index: 4; border: none; background: rgba(255,255,255,.75); border-radius: 50%; width: 28px; height: 28px; padding: 0; font-size: 14px; box-shadow: 0 1px 5px rgba(0,0,0,.25); }
+#penbar button.pin { border-color: #f08c00; color: #d9730d; font-weight: 600; }
+/* ---------------- 黑板模式 */
+#boardbar { display: none; }
+body.board #topbar { display: none; }
+body.board #main { top: 0; }
+body.board #boardbar { position: absolute; right: 10px; top: 8px; z-index: 14; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; padding: 4px; border-radius: 10px; background: rgba(255,255,255,.95); border: 1px solid var(--line); max-width: calc(100% - 20px); }
+#boardbar button { border: none; background: none; border-radius: 7px; padding: 6px 9px; white-space: nowrap; }
+#boardbar button:hover { background: var(--accent-soft); }
+body.board #toolopts { right: auto; max-width: calc(100% - 470px); }
+body.board #toolopts .wp { margin-left: 0; }
+body.board #toolopts .wp .dd-menu { right: auto !important; left: 0 !important; }
+body.board #penbar { left: 10px; right: 10px; bottom: 8px; }
+body.board.pen-on #status { display: none; }
+body.board #viewctl { bottom: 88px; }
+body.board .figpin { opacity: .8; }
+@media (min-width: 701px) { body.board.pen-hand #quickbar, body.board.pen-hand #joystick { bottom: 70px; } }
+@media (max-width: 1000px) { body.board #toolopts { top: 92px; max-width: calc(100% - 20px); } body.board #penbar { top: auto; bottom: 8px; } body.board #zoomctl { display: none; } body.board #viewctl { bottom: 210px; } body.board #aibox, body.board #aipill { bottom: 150px; } }
+/* 深色板面时，浮动的工具条也用深色 */
+body.board-dark :is(#toolbar, #flyout, #penbar, #quickbar, #pickbar, #viewctl, #boardbar, #status, #aipill, #toolopts .opt) { --panel: #12291f; --line: rgba(255,255,255,.18); --text: #edf5f0; --muted: #a9c0b5; --accent: #3f8fea; --accent-soft: rgba(255,255,255,.14); --danger: #ff9b85; background: rgba(14,34,26,.92); color: var(--text); border-color: var(--line); }
+body.board-dark #toolbar .cat.active { border-color: rgba(255,255,255,.35); }
+body.board-dark #toolbar .cat.active span { color: #fff; }
+body.board-dark :is(#penbar, #quickbar, #pickbar, #viewctl, #toolopts .opt) :is(button, select, input):not(.dot):not(.go):not(.on):not(.vc-head) { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.2); color: inherit; }
+body.board-dark #penbar select option, body.board-dark #viewctl select option { color: #1f2a37; }
+body.board-dark #penbar button.go:disabled { background: rgba(255,255,255,.08); color: #8fa89c; }
+body.board-dark #penbar button.dot { border-color: #12291f; box-shadow: 0 0 0 1px rgba(255,255,255,.35); }
+body.board-dark #penbar button.dot.on { box-shadow: 0 0 0 2.5px #fff; }
+body.board-dark #penbar button.pin { color: #ffc078; border-color: #ffc078; }
+body.board-dark #pickbar .lt, body.board-dark #viewctl :is(.vc-base, .vc-check, .vc-head) { color: var(--text); }
+body.board-dark #toolopts .opt .dd-menu button { background: none; }
+body.board-dark #zoomctl button { background: rgba(14,34,26,.92); color: #edf5f0; border-color: rgba(255,255,255,.18); }
+body.board-dark #toolopts .opt .dd-menu { background: #12291f; }
+/* 板面设置 */
+.bd-row { display: flex; align-items: center; gap: 10px; margin: 10px 0; } .bd-row > label { width: 74px; color: var(--muted); } .bd-row input[type=range] { flex: 1; }
+.bd-cs { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; } .bd-cs .sw { min-width: 32px; height: 32px; border: 1px solid #b8c2cc; border-radius: 7px; background: #fff; } .bd-cs .sw.on { outline: 3px solid var(--accent); outline-offset: 1px; } .bd-cs input[type=color] { width: 40px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 7px; }
+.bd-chk { display: block; margin: 10px 0; }
+body.board-dark #toolopts .wp > span { color: var(--muted) !important; }

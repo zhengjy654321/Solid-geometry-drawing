@@ -102,7 +102,7 @@
       return out;
     }
 
-    pickable(id) { return !!id && !SG.isNoPick(this.S, id); }
+    pickable(id) { return !!id && !SG.isNoPick(this.S, id) && !this.S.isPinned(id); }
 
     /**
      * 光标处的全部对象，按"从外到内"排好：点 → 线 → 面（近的在前；同一平面上大的在前）→ 球。
@@ -153,7 +153,7 @@
 
     // ------------------------------------------------------------ 吸附
     snap(x, y, ev) {
-      if (this.app.figs.multi) this.app.figs.active = this.app.figs.nearest([x, y, x, y]) || this.app.figs.active;
+      if (this.app.figs.multi) this.app.figs.active = this.app.figs.nearest([x, y, x, y], true) || this.app.figs.active;
       const S = this.S, cam = this.cam;
       const hits = this.hitAll(x, y);
       const noObj = ev && ev.altKey;

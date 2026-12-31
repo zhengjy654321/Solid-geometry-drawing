@@ -72,6 +72,7 @@
       this.target = app.cam.target;
       this.seq = 0;
       this.sel = new Set();
+      this.figSel = [];          // 圈中的图形（可固定到二维、整体平移）
       this.epoch = 0;            // 每次"保持字迹不动地换视角"后加一；撤销跨过它时连视角一起恢复
       this.epochs = [{}];
       this.epoch0 = 0;           // 换文件的次数
@@ -88,7 +89,8 @@
       stage.appendChild(this.bar);
       this.ai = new SG.InkAI(this);
       this.bind();
-      app.on('draw', () => this.paint());
+      this.pins = new Map();
+      app.on('draw', () => { this.paint(); this.syncPins(); });
       app.on('change', () => { this.prune(); this.syncBar(); });
       app.on('tool', (id) => {
         if (this.picking && id !== 'inkAnchor') { this.picking = false; if (id === 'select') { this.setOn(true, true); return; } }
@@ -142,12 +144,12 @@
     }
     clear() { this.strokes = []; this.sel.clear(); this.ai.stop(); }
     box(s) { return bbox(this.screen(s)); }
-    prune() { const ids = new Set(this.strokes.map((s) => s.id)); for (const id of [...this.sel]) if (!ids.has(id)) this.sel.delete(id); }
+    prune() { this.figSel = this.figSel.filter((id) => this.app.S.fig(id)); const ids = new Set(this.strokes.map((s) => s.id)); for (const id of [...this.sel]) if (!ids.has(id)) this.sel.delete(id); }
     newId() { return 'k' + (++this.seq); }
     /** 开始 / 结束一次可撤销的修改 */
     begin() { return { snap: this.app.snapshot(), was: this.strokes }; }
-    commit(b, light) {
-      if (this.strokes !== b.was) { this.app.pushUndo(b.snap); this.app.autosave(); }
+    commit(b, light, force) {
+      if (this.strokes !== b.was || force) { this.app.pushUndo(b.snap); this.app.autosave(); }
       this.app.emit('ink');
       this.prune();
       if (!light || this.o.tool === 'ai') this.syncBar();
@@ -169,7 +171,7 @@
       return p || this.last.get(a) || this.cam.target;
     }
     /** 一笔的坐标原点（屏幕像素） */
-    origin(a) { const p = a && this.world(a); return p ? this.cam.project(p) : [this.cam.cx, this.cam.cy]; }
+    origin(a) { const p = a && this.world(a); return p ? this.app.figs.camOf(a.id).project(p) : [this.cam.cx, this.cam.cy]; }
     screen(s) { const o = this.origin(s.a), k = this.cam.scale; return s.pts.map((p) => [o[0] + p[0] * k, o[1] + p[1] * k]); }
     shift(s, dx, dy) { return Object.assign({}, s, { pts: s.pts.map((p) => [r3(p[0] + dx), r3(p[1] + dy)].concat(p.slice(2))) }); }
     /** 换挂到 a（null 为不跟随），屏幕位置保持不变 */
@@ -258,7 +260,7 @@
       ctx.save();
       ctx.translate(o[0], o[1]);
       ctx.scale(k, k);
-      ctx.strokeStyle = extra ? (extra === true ? 'rgba(31,111,209,.28)' : extra) : s.c;
+      ctx.strokeStyle = extra ? (extra === true ? (this.board() ? 'rgba(140,200,255,.4)' : 'rgba(31,111,209,.28)') : extra) : this.tint(s.c);
       ctx.globalAlpha = s.hl && !extra ? 0.35 : 1;
       const add = extra ? 7 / k : 0;
       if (!extra && s.pts[0].length > 2) {
@@ -271,6 +273,9 @@
       } else { ctx.lineWidth = s.w + add; ctx.stroke(this.path(s)); }
       ctx.restore();
     }
+    board() { const b = this.app.board; return b && b.on && !this.raw ? b : null; }
+    /** 黑板模式下把颜色换成看得清的 */
+    tint(c) { const b = this.board(); return b ? b.map(c, 'line') : c; }
     schedule() { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = null; this.paint(true); }); }
     /** 书写时的快速重画：之前的笔迹用缓存的底图，只画正在写的这一笔 */
     paintLive() {
@@ -306,7 +311,7 @@
         this.underOk = true;
         this.stroke(ctx, g.s);
       }
-      const ring = (a) => { const o = this.origin(a); ctx.beginPath(); ctx.arc(o[0], o[1], 9, 0, 7); ctx.strokeStyle = '#f08c00'; ctx.lineWidth = 2.5; ctx.stroke(); return o; };
+      const ring = (a) => { const o = this.origin(a); ctx.beginPath(); ctx.arc(o[0], o[1], 9, 0, 7); ctx.strokeStyle = this.tint('#f08c00'); ctx.lineWidth = 2.5; ctx.stroke(); return o; };
       // 选中的笔记：虚线框；跟随图形的再连到所挂位置
       if (sel.length) {
         ctx.save();
@@ -321,9 +326,13 @@
           ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(240,140,0,.6)'; ctx.lineWidth = 1.3;
           ctx.beginPath(); ctx.moveTo(o[0], o[1]); ctx.lineTo((b[0] + b[2]) / 2, (b[1] + b[3]) / 2); ctx.stroke(); ctx.setLineDash([]);
         }
-        const b = this.selBox();
-        ctx.setLineDash([6, 4]); ctx.strokeStyle = '#1f6fd1'; ctx.lineWidth = 1.2;
-        ctx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+        ctx.restore();
+      }
+      const sb = this.selBox();
+      if (sb) {
+        ctx.save();
+        ctx.setLineDash([6, 4]); ctx.strokeStyle = this.tint('#1f6fd1'); ctx.lineWidth = 1.4;
+        ctx.strokeRect(sb[0], sb[1], sb[2] - sb[0], sb[3] - sb[1]);
         ctx.restore();
       }
       for (const a of this.flashA || []) ring(a);
@@ -333,7 +342,7 @@
         g.lasso.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
         ctx.closePath();
         ctx.fillStyle = g.kind === 'lassoErase' ? 'rgba(224,49,49,.08)' : 'rgba(31,111,209,.08)'; ctx.fill();
-        ctx.setLineDash([5, 4]); ctx.strokeStyle = g.kind === 'lassoErase' ? '#e03131' : '#1f6fd1'; ctx.lineWidth = 1.4; ctx.stroke();
+        ctx.setLineDash([5, 4]); ctx.strokeStyle = this.tint(g.kind === 'lassoErase' ? '#e03131' : '#1f6fd1'); ctx.lineWidth = 1.4; ctx.stroke();
         ctx.restore();
       }
       if (this.on && this.o.tool === 'erase' && this.o.erase !== 'lasso' && this.mouse) {
@@ -344,6 +353,7 @@
     selBox() {
       let b = null;
       for (const s of this.strokes) if (this.sel.has(s.id)) { const x = bbox(this.screen(s)); b = b ? union(b, x) : x; }
+      for (const id of this.figSel) { const x = this.app.figs.box(id); if (x) b = b ? union(b, x) : x; }
       return b && [b[0] - 10, b[1] - 10, b[2] + 10, b[3] + 10];
     }
     /** 导出：把笔记加到显示列表的最上层 */
@@ -360,10 +370,28 @@
       }
     }
 
+    /** 固定的图形左上角显示 📌，点一下解锁 */
+    syncPins() {
+      const figs = this.app.figs, live = new Set();
+      for (const f of figs.list) {
+        const b = f.pin && figs.box(f.id);
+        if (!b) continue;
+        live.add(f.id);
+        let e = this.pins.get(f.id);
+        if (!e) {
+          e = h('button', { class: 'figpin', title: '已固定到二维。点一下解锁，恢复成可以旋转的图形', onclick: () => { figs.setPin([f.id], false); UI.toast('已解锁，又可以旋转了', 'ok'); } }, '📌');
+          this.cv.parentElement.insertBefore(e, this.cv);
+          this.pins.set(f.id, e);
+        }
+        e.style.transform = 'translate(' + Math.round(b[0] - 34) + 'px,' + Math.round(b[1] - 30) + 'px)';
+      }
+      for (const [id, e] of this.pins) if (!live.has(id)) { e.remove(); this.pins.delete(id); }
+    }
+
     // ------------------------------------------------------------ 模式开关与工具条
     setOn(on, keep) {
       this.cancel();
-      if (!keep) this.sel.clear();
+      if (!keep) { this.sel.clear(); this.figSel = []; }
       if (on) {
         if (this.ui.toolId !== 'select') this.ui.setTool('select'); // 先换工具再打开，避免被上面的监听关掉
         if (this.hand || this.o.tool === 'pan') this.o.tool = 'pen';
@@ -385,7 +413,7 @@
     set(k, v) {
       this.o[k] = v;
       if (k === 'tool') {
-        if (v !== 'lasso') this.sel.clear();
+        if (v !== 'lasso') { this.sel.clear(); this.figSel = []; }
         this.cancel();
         this.mouse = null;
         this.ui.clearLayer();
@@ -406,7 +434,7 @@
       document.body.classList.toggle('pen-hand', this.on && this.hand);
       if (!this.on) return;
       const B = (label, active, fn, title, cls) => h('button', { class: (active ? 'on ' : '') + (cls || ''), title: title || label, onclick: fn }, label);
-      const colors = (cur, fn) => COLORS.map((c) => h('button', { class: 'dot' + (c === cur ? ' on' : ''), title: '颜色', style: { background: c }, onclick: () => fn(c) }));
+      const colors = (cur, fn) => COLORS.map((c) => h('button', { class: 'dot' + (c === cur ? ' on' : ''), title: '颜色', style: { background: this.tint(c) }, onclick: () => fn(c) }));
       const sep = () => h('i', { class: 'sep' });
       const row1 = h('div', { class: 'pr' },
         B('✋ 选择', this.hand, () => this.set('tool', 'hand'), '不写字：直接旋转图形、选择对象、拖动点（快捷键 V）'),
@@ -415,7 +443,7 @@
         B('✦ AI 笔', o.tool === 'ai', () => this.set('tool', 'ai'), '写下作图要求或抄一道题，点"合成图形"让 AI 画出来（快捷键 A）'),
         B('荧光笔', o.tool === 'hl', () => this.set('tool', 'hl'), '半透明，用来圈重点'),
         B('橡皮', o.tool === 'erase', () => this.set('tool', 'erase')),
-        B('圈选', o.tool === 'lasso', () => this.set('tool', 'lasso'), '圈住笔记后移动、修改；只会选中笔记'),
+        B('圈选', o.tool === 'lasso', () => this.set('tool', 'lasso'), '圈住字迹或图形：移动、修改、转为 AI 笔、固定图形'),
         sep(),
         B('↶ 撤销', false, () => this.app.undo()),
         B('清空', false, () => { if (this.strokes.length) this.edit(() => this.clear()); }, '清空全部笔记（可以撤销）', 'danger'),
@@ -434,10 +462,20 @@
         add(h('span', { class: 'tip' }, '拖动画面，图形和字迹一起移动'));
       } else if (o.tool === 'lasso') {
         const sel = this.strokes.filter((s) => this.sel.has(s.id));
-        if (!sel.length) add(h('span', { class: 'tip' }, '圈住要选的笔记，或直接点一条笔记'));
-        else {
+        const figs = this.app.figs, fs = this.figSel.map((id) => this.app.S.fig(id)).filter(Boolean);
+        if (fs.length) {
+          const all = fs.every((f) => f.pin);
+          add(h('span', { class: 'tip' }, '图形 ' + fs.map((f) => figs.name(f.id)).join('、')),
+            B(all ? '🔓 解锁（恢复三维）' : '📌 固定到二维', false, () => { figs.setPin(fs.map((f) => f.id), !all); this.syncBar(); this.schedule(); UI.toast(all ? '已解锁，又可以旋转了' : '已固定：以后旋转时它不动，只能平移', 'ok'); },
+              all ? '重新变回可以旋转的立体图形' : '像字迹一样贴在板面上：旋转别的图形时它不动，只能平移、缩放', all ? '' : 'pin'));
+          if (sel.length) add(sep());
+        }
+        if (!sel.length && !fs.length) add(h('span', { class: 'tip' }, '圈住字迹或图形；也可以直接点一下。选中后可以拖动'));
+        else if (sel.length) {
           const n = sel.filter((s) => s.a).length, ais = sel.filter((s) => s.ai);
           if (ais.length) add(this.ai.goBtn(ais.length, () => this.ai.run(this.strokes.filter((s) => s.ai && this.sel.has(s.id))), '✦ 合成选中的（' + ais.length + ' 笔）'), sep());
+          if (sel.some((s) => !s.ai && !s.hl)) add(B('✦ 转为 AI 笔', false, () => this.toAI(true), '把普通笔写的字变成 AI 笔的字，就可以发给 AI 合成图形'));
+          else if (ais.length === sel.length) add(B('转为普通笔', false, () => this.toAI(false), '不再发给 AI'));
           add(B('复制', false, () => this.copySel()), B('删除', false, () => this.deleteSel(), '', 'danger'), sep(), colors(null, (c) => this.mapSel((s) => Object.assign({}, s, { c }))), sep(),
             B('跟随图形：' + (n === sel.length ? '开' : n ? '部分' : '关'), n > 0, () => this.followSel(n < sel.length), '打开：挂到各自最近的点或面上；关闭：停在屏幕上', 'follow'),
             B('改挂到…', false, () => this.pickAnchor(), '在图形上点一个点或面，让选中的笔记跟着它'));
@@ -450,6 +488,16 @@
     }
 
     // ------------------------------------------------------------ 选中笔记的操作
+    /** 普通笔 ↔ AI 笔（荧光笔不变） */
+    toAI(on) {
+      this.mapSel((s) => {
+        if (s.hl || !!s.ai === on) return s;
+        const n = Object.assign({}, s);
+        if (on) { n.ai = 1; n.c = this.o.aiColor; } else { delete n.ai; n.c = this.o.color; }
+        delete n.sent;
+        return n;
+      });
+    }
     mapSel(fn) { this.edit(() => { this.strokes = this.strokes.map((s) => (this.sel.has(s.id) ? fn(s) : s)); }); }
     deleteSel() { this.edit(() => { this.strokes = this.strokes.filter((s) => !this.sel.has(s.id)); this.sel.clear(); }); }
     copySel() {
@@ -519,7 +567,7 @@
         if (this.g.kind === 'erase') this.eraseAt([x, y], [x, y]);
       } else if (o.tool === 'lasso') {
         const b = this.selBox();
-        if (b && x > b[0] && x < b[2] && y > b[1] && y < b[3]) this.g = { kind: 'move', b: this.begin(), base: this.strokes, x, y };
+        if (b && x > b[0] && x < b[2] && y > b[1] && y < b[3]) this.g = { kind: 'move', b: this.begin(), base: this.strokes, x, y, figs: this.app.figs.centers().filter(([id]) => this.figSel.includes(id)) };
         else this.g = { kind: 'lasso', lasso: [[x, y]] };
       } else {
         const hl = o.tool === 'hl';
@@ -548,7 +596,7 @@
       if (g.kind === 'write') this.addPt(x, y, e);
       else if (g.kind === 'erase') { this.eraseAt(g.p, [x, y]); g.p = [x, y]; }
       else if (g.lasso) { const l = g.lasso[g.lasso.length - 1]; if (Math.hypot(x - l[0], y - l[1]) > 2) g.lasso.push([x, y]); }
-      else if (g.kind === 'move') { const k = this.cam.scale; this.strokes = g.base.map((s) => (this.sel.has(s.id) ? this.shift(s, (x - g.x) / k, (y - g.y) / k) : s)); }
+      else if (g.kind === 'move') { const k = this.cam.scale; this.strokes = g.base.map((s) => (this.sel.has(s.id) ? this.shift(s, (x - g.x) / k, (y - g.y) / k) : s)); if (g.figs.length) { this.app.figs.keep(g.figs.map(([id, p]) => [id, [p[0] + x - g.x, p[1] + y - g.y]])); g.moved = x !== g.x || y !== g.y; this.app.render(); } }
       this.schedule();
     }
     up() {
@@ -557,7 +605,7 @@
       if (!g) return;
       if (g.kind === 'pan') this.app.autosave();
       else if (g.kind === 'write') this.finishStroke(g.s);
-      else if (g.kind === 'erase' || g.kind === 'move') this.commit(g.b);
+      else if (g.kind === 'erase' || g.kind === 'move') this.commit(g.b, false, g.moved);
       else if (g.kind === 'lassoErase') { const ids = new Set(this.inside(g.lasso).map((s) => s.id)); if (ids.size) this.edit(() => { this.strokes = this.strokes.filter((s) => !ids.has(s.id)); }); }
       else if (g.kind === 'lasso') {
         const b = bbox(g.lasso);
@@ -566,7 +614,9 @@
           const s = this.strokes.slice().reverse().find((t) => { const q = this.screen(t); return q.some((u, i) => segDist(p, u, q[Math.min(i + 1, q.length - 1)]) < 12 + (t.w * this.cam.scale) / 2); });
           const c = s && this.clusters(this.strokes.filter((t) => !t.hl === !s.hl), 25).find((x) => x.list.includes(s));
           this.sel = new Set(c ? c.list.map((t) => t.id) : []);
-        } else this.sel = new Set(this.inside(g.lasso).map((s) => s.id));
+          const f = !c && this.app.figs.at(p[0], p[1]);
+          this.figSel = f ? [f] : [];
+        } else { this.sel = new Set(this.inside(g.lasso).map((s) => s.id)); this.figSel = this.app.figs.inside(g.lasso); }
         this.syncBar();
       }
       this.schedule();
@@ -592,6 +642,7 @@
       const g = this.g;
       this.g = null;
       if (g && g.b) this.strokes = g.b.was;
+      if (g && g.figs && g.figs.length) this.app.figs.keep(g.figs);
       this.pinch = null; this.rot = null;
     }
 
@@ -666,7 +717,7 @@
         else if (this.hand) { // 其余按键交给图形；没有选中对象时 Esc 退出画笔
           if (e.key !== 'Escape' || this.app.sel.length || this.ui.menu) return;
           this.setOn(false);
-        } else if (e.key === 'Escape') { if (this.sel.size) { this.sel.clear(); this.syncBar(); this.schedule(); } else this.setOn(false); }
+        } else if (e.key === 'Escape') { if (this.sel.size || this.figSel.length) { this.sel.clear(); this.figSel = []; this.syncBar(); this.schedule(); } else this.setOn(false); }
         else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (this.sel.size) this.deleteSel(); }
         else return;
         e.stopImmediatePropagation();

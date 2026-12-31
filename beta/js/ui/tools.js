@@ -321,7 +321,7 @@
         app.S.map.get(s).style.mode = r.mode;
         return s;
       });
-      if (id) { app.select(id); app.fit(); }
+      if (id) { app.select(id); app.afterTemplate(id); }
     },
   });
   tool({
@@ -335,7 +335,7 @@
         c.style.label = true;
         return app.C.exec({ op: 'circle', center: c.id, radius: r.r, normal: wp.n }).main;
       });
-      if (id) { app.select(id); app.fit(); }
+      if (id) { app.select(id); app.afterTemplate(id); }
     },
   });
 
@@ -361,7 +361,7 @@
       if (r._label) for (const vid of app.S.map.get(res.main).verts) app.S.map.get(vid).style.label = true;
       return res.main;
     });
-    if (id) { app.select(id); app.fit(); }
+    if (id) { app.select(id); app.afterTemplate(id); }
   }
 
   /** 新图形放在哪里：工作面上；若与已有图形重叠则向右平移 */

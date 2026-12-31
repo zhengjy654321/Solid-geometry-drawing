@@ -14,6 +14,11 @@
   new SG.Joystick(app);
   app._vc = new SG.ViewCtl(app);
   app.ink = new SG.Ink(app, ui);
+  app.board = new SG.Board(app, {
+    setPanel: (show, temp) => setPanel(show, temp),
+    sideShown: () => !document.body.classList.contains('side-hidden'),
+    panel: () => { const open = document.body.classList.contains('side-hidden'); setPanel(open, true); if (open) switchTab('ai'); },
+  });
   if (UI.isNative()) document.documentElement.classList.add('native');
   const aiPanel = new SG.AIPanel(app);
   const wizard = { current: null };
@@ -170,6 +175,7 @@
     ai: () => { setPanel(true); switchTab('ai'); },
     togglePanel: () => setPanel(document.body.classList.contains('side-hidden')),
     settings: () => SG.openSettings(app),
+    board: () => app.board.set(!app.board.on),
     help: () => showHelp(),
     zoomIn: () => ui.zoomAt(app.cam.w / 2, app.cam.h / 2, 1.25),
     zoomOut: () => ui.zoomAt(app.cam.w / 2, app.cam.h / 2, 0.8),
@@ -198,10 +204,10 @@
 
   // ------------------------------------------------------------ 右侧面板（窄屏时为抽屉）
   const narrow = () => window.innerWidth <= 1000;
-  function setPanel(show) {
+  function setPanel(show, temp) {
     document.body.classList.toggle('side-hidden', !show);
     document.getElementById('btnPanel').classList.toggle('on', show);
-    if (!narrow()) UI.LS.set('sg.sideShown', show);
+    if (!narrow() && !temp && !app.board.on) UI.LS.set('sg.sideShown', show);
     app.render();
   }
   setPanel(narrow() ? false : UI.LS.get('sg.sideShown', true));
@@ -296,6 +302,8 @@
       <p>"文字"工具（<kbd>T</kbd>）：单击点、线或空白处放置文字，文字会跟随该点或线。文字中可以插入变量（如 ∠ABC = {ang:A,B,C}），随图形实时变化。单击图中任何文字可以编辑、隐藏，或添加到画布左上角的面板。右侧"控制"标签页可以新建滑动条、按钮、开关、文字等控件，点 📌 "上屏"后显示在左上角面板中（可折叠、拖动）。导出图片时可以选择是否附带面板中的文字。</p>
       <h4>画笔</h4>
       <p>左侧"画笔"：单指或笔直接书写，双指缩放、平移，笔迹会跟着走。讲完一题，点"移动"（M）把画面往上推，接着抄下一题就行，两道题的图各转各的。想旋转图形或选对象时，点工具条上的"选择"（V），再点"笔"（B）继续写。打开"跟随图形"后，写下的笔记会挂在附近的点或面上，跟着图形一起转；关闭时固定在屏幕上。"圈选"只会选中笔记，圈住后可以拖动、复制、删除、改颜色、开关跟随，或用"改挂到…"换一个点。橡皮有整笔擦、局部擦、圈选擦三种。<b>AI 笔</b>（A）：手写作图要求（如"过 A 作 BC 的垂线"），或手抄一道题，点"✦ 合成图形"，AI 认字后直接画出来；合成过的默认不重发，也可以圈选重发或全部重发。需要先在设置中填好 API Key。笔记随文件一起保存，导出图片时可以选择带不带。</p>
+      <h4>黑板模式</h4>
+      <p>顶栏"⛶ 黑板"：全屏、深绿板面、白色线条，画笔工具条直接显示在下方，适合大屏讲课。所有颜色会自动调到看得清，退出后恢复原色；右上角"⚙ 板面"可以换板面颜色、线条粗细、字母大小。<b>固定图形</b>：用"圈选"圈住（或点一下）一个图形，点"📌 固定到二维"，之后旋转别的图形时它不动，只能平移；点它左上角的 📌 解锁。"圈选"圈住普通笔写的字，还可以"转为 AI 笔"。</p>
       <h4>AI 助手</h4>
       <p>在"设置"中填好 API Key（默认 DeepSeek），在右侧"AI 助手"中选择模式：<b>作图</b>——用文字描述作图要求，例如"过 BD 作与底面成 60° 的平面""做一个滑动条控制 E 的位置"，AI 返回的作图指令会被直接画出（控件放到"控制"标签页），不满意可撤销；<b>对话</b>——和 AI 讨论题目，AI 能看到当前图形但不会作图。勾选"附带当前题目"会把题目信息一并发送。"新对话"开始新的对话，"记录"中可以切换、删除以前的对话。</p>
       <h4>快捷键</h4>

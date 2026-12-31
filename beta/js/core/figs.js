@@ -45,6 +45,9 @@
   /** 在某个图形的范围内按名称查找 */
   P.withScope = function (fig, fn) { const s = this.scope; this.scope = fig || null; try { return fn(); } finally { this.scope = s; } };
 
+  /** 图形是否已固定到二维 */
+  P.isPinned = function (id) { if (!this.figs.length) return false; const f = this.fig(this.figOf(id)); return !!(f && f.pin); };
+
   class Figs {
     constructor(app) { this.app = app; this.active = null; }
     get S() { return this.app.S; }
@@ -54,7 +57,70 @@
     cur() { return this.S.fig(this.active) || this.list[this.list.length - 1] || null; }
     touch(id) { const f = id && this.S.figOf(id); if (f) this.active = f; }
     /** 当前图形的平移（工作面、网格、坐标轴以它为原点） */
-    T() { const f = this.cur(); return f ? f.T : [0, 0, 0]; }
+    T() { const f = this.free(); return f ? f.T : [0, 0, 0]; }
+    /** 当前可以操作的图形（没有固定的） */
+    free() { const c = this.cur(); return c && !c.pin ? c : this.list.filter((f) => !f.pin).pop() || null; }
+    /**
+     * 对象（或图形）所用的相机：固定到二维的图形保留固定时的视角方向，只跟着页面平移、缩放。
+     */
+    camOf(id) {
+      const cam = this.app.cam;
+      if (!this.list.length) return cam;
+      const f = this.S.fig(id) || this.S.fig(this.S.figOf(id));
+      if (!f || !f.pin) return cam;
+      const C = V.add(f.c, f.T), s = cam.project(C);
+      return Object.create(cam, {
+        a1: { value: f.pin.a1 }, a2: { value: f.pin.a2 }, F: { value: f.pin.F }, M: { value: [f.pin.a1, f.pin.a2, f.pin.F] },
+        target: { value: C }, panX: { value: s[0] - cam.w / 2 }, panY: { value: s[1] - cam.h / 2 },
+      });
+    }
+    /** 固定到二维 / 解锁（fid 为图形 id；还没有分图形时先登记） */
+    setPin(ids, on) {
+      this.app.change(on ? '固定到二维' : '解锁图形', () => {
+        const cam = this.app.cam;
+        for (const f of this.list) {
+          if (!ids.includes(f.id)) continue;
+          if (on) f.pin = { a1: cam.a1.slice(), a2: cam.a2.slice(), F: cam.F.slice() };
+          else {
+            // 解锁后以图形的画面中心为准，留在原处
+            const b = this.box(f.id);
+            delete f.pin;
+            this.S.recompute();
+            const c = this.center(this.objects(f.id));
+            if (c) f.c = V.sub(c, f.T);
+            const n = this.box(f.id), p = cam.project(V.add(f.c, f.T));
+            if (b && n) this.keep([[f.id, [p[0] + (b[0] + b[2] - n[0] - n[2]) / 2, p[1] + (b[1] + b[3] - n[1] - n[3]) / 2]]]);
+          }
+        }
+      });
+      if (on) this.app.select(this.app.sel.filter((id) => !this.S.isPinned(id)));
+    }
+    /** 圈中的图形：一半以上的顶点在圈内 */
+    inside(poly) {
+      if (this.S.objects.length) this.ensure();
+      return this.list.filter((f) => {
+        const cam = this.camOf(f.id);
+        let n = 0, k = 0;
+        this.app.eachExtent(this.objects(f.id), (p) => { n++; if (G.pointInPoly2(cam.project(p), poly)) k++; });
+        return n && k > n / 2;
+      }).map((f) => f.id);
+    }
+    /** 该屏幕位置上的图形 */
+    at(x, y) {
+      if (this.S.objects.length) this.ensure();
+      const f = this.list.find((g) => { const b = this.box(g.id); return b && x > b[0] - 6 && x < b[2] + 6 && y > b[1] - 6 && y < b[3] + 6; });
+      return f && f.id;
+    }
+    name(fid) { const o = this.objects(fid); const s = o.find((x) => x.type === 'solid') || o.find((x) => x.type === 'polygon'); return s ? this.S.displayName(s) : '图形'; }
+    /** 把现有内容登记为第一个图形 */
+    ensure() {
+      const S = this.S;
+      if (S.figs.length) return;
+      S.figs = [{ id: 'f1', c: this.center(S.objects) || [0, 0, 0], T: [0, 0, 0] }];
+      for (const o of S.objects) if (isRoot(o.def)) o.fig = 'f1';
+      S.figView = this.view();
+      S._figMemo = null;
+    }
 
     shift(f, d) {
       if (V.len(d) < 1e-13) return;
@@ -84,7 +150,7 @@
     objects(fid) { return this.S.objects.filter((o) => this.S.figOf(o.id) === fid); }
     /** 图形在屏幕上的范围 */
     box(fid) {
-      const cam = this.app.cam, b = [Infinity, Infinity, -Infinity, -Infinity];
+      const b = [Infinity, Infinity, -Infinity, -Infinity], cam = fid ? this.camOf(fid) : this.app.cam;
       const add = (p, r) => { const s = cam.project(p); r = (r || 0) * cam.scale; b[0] = Math.min(b[0], s[0] - r); b[1] = Math.min(b[1], s[1] - r); b[2] = Math.max(b[2], s[0] + r); b[3] = Math.max(b[3], s[1] + r); };
       this.app.eachExtent(fid ? this.objects(fid) : this.S.objects, add);
       return isFinite(b[0]) ? b : null;
@@ -95,10 +161,10 @@
       return isFinite(lo[0]) ? V.mid(lo, hi) : null;
     }
     /** 离屏幕范围 b 最近的图形 */
-    nearest(b) {
+    nearest(b, freeOnly) {
       let best = null, bd = Infinity;
       for (const f of this.list) {
-        const x = this.box(f.id);
+        const x = !(freeOnly && f.pin) && this.box(f.id);
         if (!x) continue;
         const d = Math.hypot(Math.max(0, x[0] - b[2], b[0] - x[2]), Math.max(0, x[1] - b[3], b[1] - x[3])) + 1e-3 * Math.hypot((x[0] + x[2] - b[0] - b[2]) / 2, (x[1] + x[3] - b[1] - b[3]) / 2);
         if (d < bd) { bd = d; best = f.id; }
@@ -110,16 +176,23 @@
       const S = this.S;
       if (!S.figs.length) return;
       S._figMemo = null;
+      let fresh = null; // 其他图形都固定了：新画的东西自成一个图形
       for (const o of S.objects) {
         if (!isRoot(o.def) || (o.fig && S.fig(o.fig))) continue;
+        if (!fid && !S.figs.some((f) => !f.pin)) {
+          fresh = { id: this.newId(), c: [0, 0, 0], T: [0, 0, 0] };
+          S.figs.push(fresh);
+          this.active = fresh.id;
+        }
+        if (fresh) { o.fig = fresh.id; S._figMemo = null; continue; }
         const v = o.type === 'point' ? o.v : o.def.frame ? o.def.frame.o : o.def.pos;
         const p = v && this.app.cam.project(v);
-        o.fig = fid || (p && this.nearest([p[0], p[1], p[0], p[1]])) || S.figs[0].id;
+        o.fig = fid || (p && this.nearest([p[0], p[1], p[0], p[1]], true)) || S.figs.find((f) => !f.pin).id;
         S._figMemo = null;
       }
       const used = new Set(S.objects.map((o) => S.figOf(o.id)));
       if (S.figs.some((f) => !used.has(f.id))) S.figs = S.figs.filter((f) => used.has(f.id));
-      for (const f of S.figs) { const c = this.center(this.objects(f.id)); if (c) f.c = V.sub(c, f.T); }
+      for (const f of S.figs) { const c = !f.pin && this.center(this.objects(f.id)); if (c) f.c = V.sub(c, f.T); }
     }
     /**
      * 在当前图形自身的坐标里执行 fn（平移归零，其他图形挪到远处，按名称只找这个图形）。
@@ -145,16 +218,11 @@
     build(run) {
       const S = this.S;
       this.settle();
-      if (!S.figs.length) {
-        const c = this.center(S.objects) || [0, 0, 0];
-        S.figs = [{ id: 'f1', c, T: [0, 0, 0] }];
-        for (const o of S.objects) if (isRoot(o.def)) o.fig = 'f1';
-        S.figView = this.view();
-      }
+      this.ensure();
       const old = S.objects, figs = S.figs, view = S.figView;
       S.objects = []; S.map = new Map(); S.figs = []; S._figMemo = null;
       const res = run();
-      const f = { id: 'f' + (Math.max(...figs.map((g) => +g.id.slice(1) || 0)) + 1), c: [0, 0, 0], T: [0, 0, 0] };
+      const f = { id: 'f' + (Math.max(0, ...figs.map((g) => +g.id.slice(1) || 0)) + 1), c: [0, 0, 0], T: [0, 0, 0] };
       for (const o of S.objects) if (isRoot(o.def)) o.fig = f.id;
       f.c = this.center(S.objects) || f.c;
       S.objects = old.concat(S.objects);
@@ -166,6 +234,7 @@
       this.active = f.id;
       return { fig: f, res };
     }
+    newId() { return 'f' + (Math.max(0, ...this.S.figs.map((g) => +g.id.slice(1) || 0)) + 1); }
     /** 各图形中心的屏幕位置；keep(…) 在缩放改变后放回去 */
     centers() { return this.list.map((f) => [f.id, this.app.cam.project(V.add(f.c, f.T))]); }
     keep(list) {

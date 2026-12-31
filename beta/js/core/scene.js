@@ -812,14 +812,14 @@
           for (const k of Object.keys(o)) if (k !== 'v' && k !== 'err' && k[0] !== '_') r[k] = o[k];
           return JSON.parse(JSON.stringify(r));
         }),
-        figs: this.figs.length ? this.figs.map((f) => ({ id: f.id, c: f.c.slice(), T: f.T.slice() })) : undefined,
+        figs: this.figs.length ? this.figs.map((f) => ({ id: f.id, c: f.c.slice(), T: f.T.slice(), pin: f.pin })) : undefined,
         figView: this.figs.length ? this.figView : undefined,
       };
     }
     load(json) {
       this.clear();
       for (const o of json.objects || []) this.add(o);
-      this.figs = (json.figs || []).map((f) => ({ id: f.id, c: f.c.slice(), T: f.T.slice() }));
+      this.figs = (json.figs || []).map((f) => (f.pin ? { id: f.id, c: f.c.slice(), T: f.T.slice(), pin: f.pin } : { id: f.id, c: f.c.slice(), T: f.T.slice() }));
       this.figView = json.figView || null;
     }
   }

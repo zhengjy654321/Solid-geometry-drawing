@@ -208,6 +208,7 @@
         }
       }, true));
     }
+    add('📌 固定到二维', () => { app.figs.ensure(); const f = [...new Set(sel.map((o) => S.figOf(o.id)).filter(Boolean))]; app.figs.setPin(f, true); UI.toast('已固定：旋转时它不再转动。点图形左上角的 📌 可以解锁', 'ok'); });
     add('隐藏', run('隐藏', () => () => { for (const o of sel) o.hidden = true; app.sel = []; }, true));
     add('删除', run('删除', () => () => { S.remove(ids(sel)); }, true), 'danger');
     return A;

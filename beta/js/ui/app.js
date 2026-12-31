@@ -18,6 +18,7 @@
       mode: 'draw', // draw 作图 / chat 对话
       attachProblem: true,
     },
+    board: {},
     view: {
       fontSize: 17, lineScale: 1, hiddenMode: 'dashed', gridStep: 1, gridExtent: 5,
       snapGrid: true, snapStep: 0.5, showDots: true, labelNew: false, exportHud: true,
@@ -219,6 +220,7 @@
     viewOptions(exportMode) {
       const v = Object.assign({}, this.view, { exportMode });
       if (this.figs.multi) v.origin = this.figs.T();
+      if (this.board && this.board.use(exportMode)) { const c = this.board.cfg; v.lineScale = (v.lineScale || 1) * c.width; v.fontSize = c.font; }
       const isDefault = this.work.kind === 'xy' && !this.work.h;
       if (!exportMode && this.view.workGrid && !isDefault) v.workPlane = this.workPlane();
       return v;
@@ -230,6 +232,21 @@
       if (this.hover && !hl.has(this.hover)) hl.set(this.hover, 'hover');
       return hl;
     }
+    /** 生成显示列表；固定到二维的图形用各自的相机单独画，不参与点选 */
+    buildDL(exportMode, extra) {
+      const S = this.S, B = SG.Renderer.build, view = this.viewOptions(exportMode);
+      const pins = S.figs.filter((f) => f.pin);
+      if (!pins.length) return B(S, this.cam, view, extra);
+      const sub = (test) => Object.create(S, { objects: { value: S.objects.filter((o) => test(S.figOf(o.id))) } });
+      const ids = new Set(pins.map((f) => f.id));
+      const dl = B(sub((f) => !ids.has(f)), this.cam, view, extra);
+      const plain = Object.assign({}, view, { ground: false, grid3d: false, axes: false, workPlane: null });
+      for (const f of pins) {
+        const d = B(sub((g) => g === f.id), this.figs.camOf(f.id), plain, { hl: extra.hl });
+        for (const k of ['bg', 'fills', 'lines', 'marks', 'points', 'labels', 'over']) dl[k] = d[k].concat(dl[k]);
+      }
+      return dl;
+    }
     draw() {
       const cv = this.canvas;
       if (!cv) return;
@@ -240,9 +257,11 @@
       this.figs.settle();
       const ctx = this.ctx;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = '#fff';
+      const bd = this.board;
+      ctx.fillStyle = bd ? bd.bg() : '#fff';
       ctx.fillRect(0, 0, w, h);
-      const dl = SG.Renderer.build(this.S, this.cam, this.viewOptions(false), { hl: this.highlightMap(), preview: this.preview });
+      const dl = this.buildDL(false, { hl: this.highlightMap(), preview: this.preview });
+      if (bd && bd.use()) bd.mapDL(dl);
       SG.Backend.draw(ctx, dl);
       this.dl = dl;
       this.emit('draw');
@@ -258,8 +277,31 @@
         if (o.type === 'plane') for (const p of SG.Renderer.planeCorners(o.v, o.style.size)) add(p);
       }
     }
+    /** 有多个图形时：整页（图形和字迹）一起缩放、平移到屏幕中间 */
+    fitPage() {
+      const cam = this.cam, W = this.canvas.clientWidth, H = this.canvas.clientHeight;
+      cam.setSize(W, H);
+      this.ink.settle();
+      const bs = this.figs.list.map((f) => this.figs.box(f.id)).concat(this.ink.strokes.map((s) => this.ink.box(s))).filter(Boolean);
+      if (!bs.length) return;
+      const b = SG.Ink.unionAll(bs), k = Math.max(3 / cam.scale, Math.min(3, (W * 0.86) / Math.max(1, b[2] - b[0]), (H * 0.74) / Math.max(1, b[3] - b[1])));
+      const cx = cam.cx, cy = cam.cy;
+      cam.scale *= k;
+      cam.panX += -((b[0] + b[2]) / 2 - cx) * k - (cx - W / 2);
+      cam.panY += -((b[1] + b[3]) / 2 - cy) * k - (cy - H / 2);
+      this.render();
+    }
+    /** 用左侧工具画好一个模板后：只有一个图形时适应窗口；多个图形时给新的图形找个空位 */
+    afterTemplate(id) {
+      const f = this.figs.multi && this.S.fig(this.S.figOf(id));
+      if (this.figs.list.length < 2) { this.fit(); return; }
+      const root = this.S.objects.filter((o) => o.fig === (f && f.id));
+      if (f && !f.pin && root.length <= 1) this.ink.ai.placeBeside(f, new Set());
+      this.render();
+    }
     /** 根据场景内容调整视野 */
     fit(rect) {
+      if (!rect && this.figs.list.length > 1) { this.fitPage(); return; }
       this.figs.settle();
       this.S.recompute();
       let min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
@@ -373,8 +415,10 @@
 
     // ------------------------------------------------------------ 导出
     exportDL() {
-      const dl = SG.Renderer.build(this.S, this.cam, this.viewOptions(true), {});
+      this.figs.settle();
+      const dl = this.buildDL(true, {});
       if (this.ink && this.view.exportInk !== false) this.ink.addTo(dl);
+      if (this.board && this.board.use(true)) this.board.mapDL(dl);
       return dl;
     }
     exportCanvas(scale) {
@@ -387,7 +431,7 @@
       tmp.height = Math.ceil((box.h + 2 * m) * scale);
       const ctx = tmp.getContext('2d');
       ctx.setTransform(scale, 0, 0, scale, (-box.x + m) * scale, (-box.y + m) * scale);
-      ctx.fillStyle = '#fff';
+      ctx.fillStyle = this.board ? this.board.bg(true) : '#fff';
       ctx.fillRect(box.x - m, box.y - m, box.w + 2 * m, box.h + 2 * m);
       SG.Backend.draw(ctx, dl);
       return tmp;
@@ -399,7 +443,7 @@
       const dl = this.exportDL();
       const box = SG.HUD ? SG.HUD.addToExport(this, dl, SG.Backend.contentBox(dl)) : SG.Backend.contentBox(dl);
       const m = 16;
-      const svg = SG.Backend.toSVG(dl, { x: box.x - m, y: box.y - m, w: box.w + 2 * m, h: box.h + 2 * m }, '#fff');
+      const svg = SG.Backend.toSVG(dl, { x: box.x - m, y: box.y - m, w: box.w + 2 * m, h: box.h + 2 * m }, this.board ? this.board.bg(true) : '#fff');
       UI.download(this.baseName() + '.svg', svg, 'image/svg+xml');
     }
     copyPNG() {

@@ -57,8 +57,13 @@
     }
     union(list) { return SG.Ink.unionAll(list.map((s) => this.ink.box(s))); }
     images(list) {
+      this.ink.raw = true; // 发给 AI 的图片总是白底、原色
+      try { return this.images0(list); } finally { this.ink.raw = false; }
+    }
+    images0(list) {
       const ink = this.ink, app = this.app, figs = app.figs;
       // 并排多个图形时，图2 只画要求所针对的那个
+      const cam = figs.multi ? figs.camOf(figs.cur().id) : app.cam;
       const S = figs.multi ? Object.create(app.S, { objects: { value: figs.objects(figs.cur().id) } }) : app.S;
       ink.settle();
       const ub = SG.Ink.unionAll, sb = this.union(list);
@@ -68,11 +73,11 @@
       // 图2：暂时显示全部点名
       const pts = S.objects.filter((o) => o.type === 'point' && !o.hidden && o.v && !o.err), old = pts.map((o) => o.style.label);
       let dl;
-      try { pts.forEach((o) => { o.style.label = true; }); dl = SG.Renderer.build(S, app.cam, app.viewOptions(true), {}); } finally { pts.forEach((o, i) => { o.style.label = old[i]; }); }
+      try { pts.forEach((o) => { o.style.label = true; }); dl = SG.Renderer.build(S, cam, Object.assign(app.viewOptions(true), { lineScale: 1, fontSize: 17 }), {}); } finally { pts.forEach((o, i) => { o.style.label = old[i]; }); }
       const c = SG.Backend.contentBox(dl);
       const im = this.shot(ub([sb, [c.x, c.y, c.x + c.w, c.y + c.h]]), 1500, (ctx) => { SG.Backend.draw(ctx, dl); strokes(ctx); });
       out.urls.push(im.url);
-      out.note = '图2 中各点的像素位置：' + pts.map((o) => o.name + '(' + im.map(app.cam.project(o.v)).join(',') + ')').join(' ');
+      out.note = '图2 中各点的像素位置：' + pts.map((o) => o.name + '(' + im.map(cam.project(o.v)).join(',') + ')').join(' ');
       // 接近直线的长笔画多半是草图上的线：给出端点
       const lines = [];
       for (const s of list) {
