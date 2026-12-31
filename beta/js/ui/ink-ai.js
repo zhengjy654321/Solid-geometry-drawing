@@ -199,7 +199,7 @@
           run.created = SG.AIPrompt.execute(app, cmds).created;
           app.undoStack.pop();
         }
-        const fake = strict && isNew ? SG.AIPrompt.fakeSolid(app, fig) : '';
+        const fake = strict && isNew ? SG.AIPrompt.fakeSolid(app, fig) || S.withScope(fig && fig.id, () => SG.Problem.motionByControls(app, data.read || '', ctls)) : '';
         if (fake) throw new Error(fake);
       } catch (e) {
         app.restore(snap);

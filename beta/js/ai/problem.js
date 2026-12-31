@@ -18,6 +18,7 @@
   "solid": "几何体及已知数据，如：四棱锥 P-ABCD，底面 ABCD 是边长为 2 的正方形，PA⊥底面 ABCD，PA=2",
   "given": "其他已知条件，每行一条",
   "points": "题目中出现的点及其定义，每行一个，如：E：PC 的中点。动点在行首加 [动点]，并写明在哪里运动、范围，如：[动点] M：线段 BD 上的动点（含端点）",
+  "varies": "题目中变化的量，每行一个：写明什么在变、范围是多少、哪些量跟着它变、哪些始终不变。如：母线与底面所成的角 θ，tanθ∈[3/4,4/3]；R、r 随 θ 变，四个球和高不变。没有则为空字符串",
   "asks": "题目要求，每问一行，如：(1) 求证：AE⊥平面PCD\\n(2) 求 ME 的最小值",
   "notes": "识别时不确定、看不清的地方，或需要提醒的事项（没有则为空字符串）",
   "figure": {
@@ -33,6 +34,7 @@
 - figure.image：示意图在第几张图片中（从 1 开始）。
 - 题目中的数据务必与原题一致，不要编造；看不清的地方写入 notes。
 - 题目中出现"动点""在……上运动""是否存在点……使得""求……的最大值 / 最小值 / 取值范围"等，相应的点都要标为 [动点]。
+- **没有动点不等于没有变化。** 变的也可能是角度、长度、半径、高、比例、位置关系（如"圆锥的高变化""母线倾角的范围为……""球的半径可以改变""棱长满足 a+b=4"）。凡是题目求最大值 / 最小值 / 取值范围，或给出了某个量的范围，一定有东西在变：先想清楚是哪个量带动了其他量，写进 varies，并说明范围和依据；确实判断不出来时，在 notes 里说明。
 - 只识别和整理，不要解题。`;
 
   const BUILD_EXTRA = `
@@ -49,6 +51,19 @@
   · 平面内的动点：pointOnPlane（参数 u、v）；到定点距离一定的动点：fixedLenPoint（参数 th、ph）
 - 每个动点的参数都要在 panel.params 中列出，并根据题目条件算出参数的取值范围 min、max（如 M 在线段 BD 上：0～1；"M 在 BD 上且 BM ≤ 1"：按长度换算）。
 - 依赖动点的点（如动点与某线的交点、中点）用构造指令作出，它们会随动点自动变化。
+
+## 变化的量（没有动点，但题目求最值、范围，或给了某个量的范围）
+**不能只画取最值那一刻的静态图**，要让图形能拖动，在 panel.params 里给出滑动条的参数和范围，在 extrema 里列出目标量。做法：
+- 只有一个量在变、其余都不变（如只有高在变）：直接用立体自己的参数，{"id":"P1","target":"立体名称","key":"h","min":1,"max":3,"label":"高 h"}。
+- 几个量联动（如 R、r 一起变，圆锥的高变了底面半径也跟着变）：立体模板的各个参数是互相独立的，拖一个别的不会跟着变，**不要用模板**。先在轴截面里找一个能带动全局的点作动点（如切点、圆周上的点），其余的点用 foot、intersection 等由它作出，最后用 revolve 把轴截面转成旋转体，或用 polygon / extrude / hull 连成多面体。
+  · 变的是角度：用 fixedLenPoint（"mode":"plane"，在轴截面内绕定点转动，参数 th 就是转过的角度）。
+  · 变的是长度：在一条辅助线段上用 pointOnLine（"locked":false），由 t 换算长度。
+  · 直线与球（圆）相切：以切点 T 为动点（到球心的距离等于半径），过 T 作垂直于"球心–T"的平面（plane 的 perpToLine），它与其他直线的交点就是切线上的点。
+- 范围要按题目给的条件换算成动点参数的范围，并在两端各代入一次核对。辅助的点、平面用 style 设 "hidden":true。
+例 1：四个半径为 √2−1 的球两两相切，放入圆台，上面两个球与上底面和侧面相切，下面两个与下底面相切，母线与底面夹角的正切值范围为 [3/4,4/3]，求下底半径 R 的最小值。变的是母线倾角，切点 T 带动 R、r：
+{"commands":[{"op":"point","name":"O","coord":[0,0,0]},{"op":"point","name":"O1","coord":[0,0,1.4142135624]},{"op":"point","name":"C1","coord":[0.4142135624,0,1]},{"op":"point","name":"C2","coord":[-0.4142135624,0,1]},{"op":"point","name":"C3","coord":[0,0.4142135624,0.4142135624]},{"op":"point","name":"C4","coord":[0,-0.4142135624,0.4142135624]},{"op":"sphere","center":"C1","radius":0.4142135624},{"op":"sphere","center":"C2","radius":0.4142135624},{"op":"sphere","center":"C3","radius":0.4142135624},{"op":"sphere","center":"C4","radius":0.4142135624},{"op":"point","name":"X","coord":[3,0,0]},{"op":"point","name":"Y","coord":[3,0,1.4142135624]},{"op":"fixedLenPoint","name":"T","anchor":"C1","len":0.4142135624,"mode":"plane","plane":["O","X","O1"],"th":45},{"op":"plane","name":"μ","mode":"perpToLine","point":"T","line":["C1","T"]},{"op":"intersection","name":"B","line":["O","X"],"plane":"μ"},{"op":"intersection","name":"D","line":["O1","Y"],"plane":"μ"},{"op":"revolve","points":["O","B","D","O1"],"axis":["O","O1"],"name":"圆台"},{"op":"segment","a":"O","b":"O1"},{"op":"segment","a":"O","b":"B"},{"op":"segment","a":"O1","b":"D"},{"op":"segment","a":"B","b":"D"},{"op":"segment","a":"C1","b":"T"},{"op":"rightAngle","points":["C1","T","B"]},{"op":"segment","a":"C1","b":"C2"},{"op":"segment","a":"C3","b":"C4"},{"op":"style","targets":["X","Y","μ"],"hidden":true}],"panel":{"title":"四球与圆台","params":[{"id":"P1","target":"T","key":"th","min":36.8698976458,"max":53.1301023542,"label":"侧面与球的切点位置（带动母线倾角）"}],"buttons":[{"label":"演示母线转动","desc":"倾角来回变化，球始终贴着侧面","actions":[{"do":"play","param":"P1","from":36.8698976458,"to":53.1301023542,"seconds":4,"loop":true}]},{"label":"跳到 R 最小","desc":"tanθ=4/3 时","actions":[{"do":"extremum","index":0}]}],"extrema":[{"label":"R 的最小值","type":"min","params":["P1"],"target":{"op":"sum","terms":[{"coef":1,"measure":{"type":"length","items":["O","B"]}}]},"ai":{"value":"(9√2-6)/4","valueNum":1.6819805153,"at":[36.8698976458],"atDesc":"tanθ=4/3，母线最陡时"}}],"answers":[]}}
+例 2（联动，关键几步）：半径为 2 的球 O 内接圆锥，求体积最大值。顶点 A 固定，底面圆周上的点 P 在大圆上动，H 为 P 到轴的垂足：
+[{"op":"point","name":"O","coord":[0,0,0]},{"op":"point","name":"A","coord":[0,0,2]},{"op":"point","name":"X","coord":[2,0,0]},{"op":"sphere","center":"O","radius":2},{"op":"fixedLenPoint","name":"P","anchor":"O","len":2,"mode":"plane","plane":["O","X","A"],"th":-20},{"op":"foot","name":"H","point":"P","line":["O","A"]},{"op":"revolve","points":["A","H","P"],"axis":["A","O"],"name":"圆锥"}]，params 用 {"target":"P","key":"th","min":-85,"max":85}；体积用乘积表示：{"op":"product","terms":[{"coef":1.0471975512,"measure":{"type":"length","items":["P","H"]}},{"coef":1,"measure":{"type":"length","items":["P","H"]}},{"coef":1,"measure":{"type":"length","items":["A","H"]}}]}。
 
 ## 输出格式
 只输出一个 JSON 对象（\`\`\`json 代码块），在原来的 thought、commands、message 之外增加 panel：
@@ -122,7 +137,8 @@
   /** 解析面板参数 → { o, p(参数描述), min, max } */
   function resolveParam(app, prm) {
     const S = app.S;
-    const o = S.get(prm.target);
+    let o = S.get(prm.target);
+    if (o && o.type === 'point' && o.def.kind === 'solidVertex') o = S.map.get(o.def.solid) || o; // 用顶点名代表立体
     if (!o) throw new Error('找不到动点 "' + prm.target + '"');
     const ps = S.params(o);
     let p = null;
@@ -146,11 +162,60 @@
       let r;
       try { r = resolveParam(app, prm); } catch (e) { warn.push('参数 ' + (prm.label || prm.id) + '：' + e.message); continue; }
       const k = SG.Kinds[r.o.def.kind];
-      if (!k || !k.draggable) warn.push(S.displayName(r.o) + ' 不是动点（' + (SG.Panels ? SG.Panels.describeDef(S, r.o.def) : r.o.def.kind) + '），无法拖动和演示');
+      if (!canMove(r.o)) warn.push(S.displayName(r.o) + ' 不是动点（' + (SG.Panels ? SG.Panels.describeDef(S, r.o.def) : r.o.def.kind) + '），无法拖动和演示');
       if (r.o.locked) r.o.locked = false;
       if (r.o.def.kind === 'onLine' && r.o.def.mode === 'seg' && (r.min < -1e-9 || r.max > 1 + 1e-9)) warn.push((prm.label || prm.id) + ' 的范围 [' + r.min + ', ' + r.max + '] 超出了线段（0～1）');
     }
     return warn;
+  }
+
+  /** 参数能不能用来演示：动点，或立体、曲面自己的参数 */
+  function canMove(o) { const k = SG.Kinds[o.def.kind]; return !!(k && k.draggable) || o.type === 'solid' || o.type === 'surface' || o.type === 'curve' || o.type === 'fold'; }
+
+  /** 题目是不是"动态"的：有动点、有变化的量，或求最值、范围。info 为题目信息，也可以直接给题目文字 */
+  function needsMotion(info) {
+    if (typeof info === 'string') info = { text: info };
+    const v = String(info.varies || '').trim();
+    if (v && !/^(无|没有|不变|空)/.test(v)) return true;
+    if (/\[动点\]|【动点】/.test(info.points || '')) return true;
+    return /最大|最小|最值|取值范围|最短|最长|最多|动点|上(运动|移动|滑动)/.test((info.asks || '') + '\n' + (info.text || ''));
+  }
+  const wantsExtremum = (info) => /(最大|最小|最短|最长)(值|时|距离|体积|面积|长度)?|最值|取值范围/.test((info.asks || '') + '\n' + (info.text || ''));
+  /**
+   * 该动的题画成了静态图时，返回给 AI 看的说明；没有问题时返回 ''。
+   * 要求：至少有一个能拖的参数；求最值时列出目标量，并且拖动参数时目标量确实在变。
+   */
+  function motionProblem(app, info, panel) {
+    if (!needsMotion(info)) return '';
+    const S = app.S, ps = (panel && panel.params) || [], how = '请按"动点要求""变化的量"两节重新画：找出是什么在变，让它由一个动点带动，其余的点用构造指令作出（联动时不要用立体模板，用 revolve 等），并在 panel.params 中给出参数和范围。';
+    const ok = ps.filter((prm) => { try { const r = resolveParam(app, prm); return canMove(r.o) && r.max - r.min > 1e-9; } catch (e) { return false; } });
+    if (!ok.length) return '这道题里有变化的量（题目有动点、求最值或给了范围），但你画成了静态图，没有任何可以拖动的参数。' + how;
+    if (!wantsExtremum(info)) return '';
+    const exs = (panel && panel.extrema) || [];
+    if (!exs.length) return '题目求最值或取值范围，但 panel.extrema 是空的。请列出要考察的目标量和对应的参数。';
+    for (const ex of exs) {
+      let f;
+      const rs = [];
+      try {
+        f = compileTarget(app, ex.target);
+        for (const id of ex.params || []) { const prm = ps.find((x) => x.id === id) || ps.find((x) => x.target === id); if (prm) rs.push(resolveParam(app, prm)); }
+      } catch (e) { continue; } // 写错的由"最值核实"指出
+      if (!rs.length) continue;
+      const old = rs.map((r) => getP(app, r)), vals = [];
+      try {
+        rs.forEach((r, i) => [0.03, 0.27, 0.51, 0.76, 0.97].forEach((k) => { rs.forEach((q, j) => setP(app, q, old[j])); setP(app, r, r.min + (r.max - r.min) * k); S.recompute(); let v; try { v = f(); } catch (e) { v = NaN; } if (isFinite(v)) vals.push(v); void i; }));
+      } finally { rs.forEach((r, i) => setP(app, r, old[i])); S.recompute(); }
+      if (!vals.length) return '拖动参数时，"' + (ex.label || '目标量') + '"算不出来（图形失效）。请检查参数范围和作图步骤。';
+      if (Math.max(...vals) - Math.min(...vals) < 1e-7 * (1 + Math.abs(vals[0]))) return '拖动参数时，"' + (ex.label || '目标量') + '"始终不变，说明图形没有跟着联动。' + how;
+    }
+    return '';
+  }
+  /** 手写、AI 面板里新画题目时：控件中有没有能带动图形的滑动条或演示按钮 */
+  function motionByControls(app, text, ctls) {
+    if (!needsMotion(text)) return '';
+    const ok = (x) => { try { const r = resolveParam(app, x); return canMove(r.o) && r.max - r.min > 1e-9; } catch (e) { return false; } };
+    const good = (ctls || []).some((c) => c && ((c.type === 'slider' && ok(c)) || (c.actions || []).some((a) => a && a.do === 'play' && ok(a))));
+    return good ? '' : '这道题里有变化的量（有动点、求最值或给了范围），但你画成了静态图，没有能拖动的滑动条。请按"新画一道题的图时"第 5 条重新画：让变化的量由一个动点带动，其余的点用构造指令作出，并在 controls 中给出滑动条（"pin":true）和范围。';
   }
 
   // ================================================================ 目标量
@@ -346,6 +411,7 @@
     add('几何体与已知数据', info.solid);
     add('其他已知条件', info.given);
     add('点（[动点] 表示动点）', info.points);
+    add('变化的量（图中要做成能拖动的）', info.varies);
     add('题目要求', info.asks);
     add('补充说明 / 对画图的额外要求', info.extra);
     if (info.figure && info.figure.has) lines.push('【示意图】题目配有示意图' + (info.figure.points && Object.keys(info.figure.points).length ? '，图中标注的点：' + Object.keys(info.figure.points).join('、') + '（请使用这些名称）' : ''));
@@ -369,5 +435,5 @@
     return [{ role: 'system', content: SG.AIPrompt.SYSTEM_PROMPT + BUILD_EXTRA + '\n\n# 七、检查任务\n' + CHECK_PROMPT }, { role: 'user', content: body }];
   }
 
-  SG.Problem = { RECOGNIZE_PROMPT, BUILD_EXTRA, CHECK_PROMPT, resolveParam, validatePanel, compileTarget, scanExtremum, compare, fitView, applyView, recognizeMessages, buildMessages, checkMessages, infoText, getP, setP };
+  SG.Problem = { needsMotion, motionProblem, motionByControls, RECOGNIZE_PROMPT, BUILD_EXTRA, CHECK_PROMPT, resolveParam, validatePanel, compileTarget, scanExtremum, compare, fitView, applyView, recognizeMessages, buildMessages, checkMessages, infoText, getP, setP };
 })(globalThis.SG = globalThis.SG || {});

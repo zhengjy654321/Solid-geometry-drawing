@@ -20,6 +20,19 @@
 - 每个动点的参数都要在 panel.params 中列出，并根据题目条件算出参数的取值范围 min、max（如 M 在线段 BD 上：0～1；"M 在 BD 上且 BM ≤ 1"：按长度换算）。
 - 依赖动点的点（如动点与某线的交点、中点）用构造指令作出，它们会随动点自动变化。
 
+## 变化的量（没有动点，但题目求最值、范围，或给了某个量的范围）
+**不能只画取最值那一刻的静态图**，要让图形能拖动，在 panel.params 里给出滑动条的参数和范围，在 extrema 里列出目标量。做法：
+- 只有一个量在变、其余都不变（如只有高在变）：直接用立体自己的参数，{"id":"P1","target":"立体名称","key":"h","min":1,"max":3,"label":"高 h"}。
+- 几个量联动（如 R、r 一起变，圆锥的高变了底面半径也跟着变）：立体模板的各个参数是互相独立的，拖一个别的不会跟着变，**不要用模板**。先在轴截面里找一个能带动全局的点作动点（如切点、圆周上的点），其余的点用 foot、intersection 等由它作出，最后用 revolve 把轴截面转成旋转体，或用 polygon / extrude / hull 连成多面体。
+  · 变的是角度：用 fixedLenPoint（"mode":"plane"，在轴截面内绕定点转动，参数 th 就是转过的角度）。
+  · 变的是长度：在一条辅助线段上用 pointOnLine（"locked":false），由 t 换算长度。
+  · 直线与球（圆）相切：以切点 T 为动点（到球心的距离等于半径），过 T 作垂直于"球心–T"的平面（plane 的 perpToLine），它与其他直线的交点就是切线上的点。
+- 范围要按题目给的条件换算成动点参数的范围，并在两端各代入一次核对。辅助的点、平面用 style 设 "hidden":true。
+例 1：四个半径为 √2−1 的球两两相切，放入圆台，上面两个球与上底面和侧面相切，下面两个与下底面相切，母线与底面夹角的正切值范围为 [3/4,4/3]，求下底半径 R 的最小值。变的是母线倾角，切点 T 带动 R、r：
+{"commands":[{"op":"point","name":"O","coord":[0,0,0]},{"op":"point","name":"O1","coord":[0,0,1.4142135624]},{"op":"point","name":"C1","coord":[0.4142135624,0,1]},{"op":"point","name":"C2","coord":[-0.4142135624,0,1]},{"op":"point","name":"C3","coord":[0,0.4142135624,0.4142135624]},{"op":"point","name":"C4","coord":[0,-0.4142135624,0.4142135624]},{"op":"sphere","center":"C1","radius":0.4142135624},{"op":"sphere","center":"C2","radius":0.4142135624},{"op":"sphere","center":"C3","radius":0.4142135624},{"op":"sphere","center":"C4","radius":0.4142135624},{"op":"point","name":"X","coord":[3,0,0]},{"op":"point","name":"Y","coord":[3,0,1.4142135624]},{"op":"fixedLenPoint","name":"T","anchor":"C1","len":0.4142135624,"mode":"plane","plane":["O","X","O1"],"th":45},{"op":"plane","name":"μ","mode":"perpToLine","point":"T","line":["C1","T"]},{"op":"intersection","name":"B","line":["O","X"],"plane":"μ"},{"op":"intersection","name":"D","line":["O1","Y"],"plane":"μ"},{"op":"revolve","points":["O","B","D","O1"],"axis":["O","O1"],"name":"圆台"},{"op":"segment","a":"O","b":"O1"},{"op":"segment","a":"O","b":"B"},{"op":"segment","a":"O1","b":"D"},{"op":"segment","a":"B","b":"D"},{"op":"segment","a":"C1","b":"T"},{"op":"rightAngle","points":["C1","T","B"]},{"op":"segment","a":"C1","b":"C2"},{"op":"segment","a":"C3","b":"C4"},{"op":"style","targets":["X","Y","μ"],"hidden":true}],"panel":{"title":"四球与圆台","params":[{"id":"P1","target":"T","key":"th","min":36.8698976458,"max":53.1301023542,"label":"侧面与球的切点位置（带动母线倾角）"}],"buttons":[{"label":"演示母线转动","desc":"倾角来回变化，球始终贴着侧面","actions":[{"do":"play","param":"P1","from":36.8698976458,"to":53.1301023542,"seconds":4,"loop":true}]},{"label":"跳到 R 最小","desc":"tanθ=4/3 时","actions":[{"do":"extremum","index":0}]}],"extrema":[{"label":"R 的最小值","type":"min","params":["P1"],"target":{"op":"sum","terms":[{"coef":1,"measure":{"type":"length","items":["O","B"]}}]},"ai":{"value":"(9√2-6)/4","valueNum":1.6819805153,"at":[36.8698976458],"atDesc":"tanθ=4/3，母线最陡时"}}],"answers":[]}}
+例 2（联动，关键几步）：半径为 2 的球 O 内接圆锥，求体积最大值。顶点 A 固定，底面圆周上的点 P 在大圆上动，H 为 P 到轴的垂足：
+[{"op":"point","name":"O","coord":[0,0,0]},{"op":"point","name":"A","coord":[0,0,2]},{"op":"point","name":"X","coord":[2,0,0]},{"op":"sphere","center":"O","radius":2},{"op":"fixedLenPoint","name":"P","anchor":"O","len":2,"mode":"plane","plane":["O","X","A"],"th":-20},{"op":"foot","name":"H","point":"P","line":["O","A"]},{"op":"revolve","points":["A","H","P"],"axis":["A","O"],"name":"圆锥"}]，params 用 {"target":"P","key":"th","min":-85,"max":85}；体积用乘积表示：{"op":"product","terms":[{"coef":1.0471975512,"measure":{"type":"length","items":["P","H"]}},{"coef":1,"measure":{"type":"length","items":["P","H"]}},{"coef":1,"measure":{"type":"length","items":["A","H"]}}]}。
+
 ## 输出格式
 只输出一个 JSON 对象（```json 代码块），在原来的 thought、commands、message 之外增加 panel：
 ```json

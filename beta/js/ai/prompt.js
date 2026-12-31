@@ -139,6 +139,7 @@
    - 外接球：连出球心到各顶点的一两条半径，以及球心到底面外心的连线。
 3. 参考线要有用：每一条都能说出它在解题中的作用，同类的画一两条有代表性的即可，不必要的不画，一般 3～10 条。参考线用 style 设成 "color":"#1f6fd1"（与题目本身的黑线区分），相关的点都用 labels 标出名称；在 message 里用一两句话说明各参考线的作用。
 4. 画完自己核对一遍：题目给的每个条件（长度、相切、垂直、平行）在坐标上是否成立。
+5. **有东西在变的题，必须画成能拖动的，不能只画取最值那一刻的静态图。** 求最大值、最小值、取值范围，或给了某个量的范围，就一定有东西在变；变的不一定是点，也可能是角度、长度、半径、高。找出是哪个量带动其他量，让它由一个动点（pointOnLine 且 "locked":false、pointOnCircle、fixedLenPoint 等）带动，其余的点用 foot、intersection 等构造指令作出；几个量联动时（如圆台的 R、r 一起变）不要用 solid 模板，在轴截面里作出各点后用 revolve 转出来。同时给出一个滑动条（按任务要求写在 controls 或 panel 里），范围按题目条件换算。
 示例（圆台内切球，下底半径 4、上底半径 1、高 4）：
 [{"op":"solid","shape":"coneFrustum","r1":4,"r2":1,"h":4,"names":["O1","O2"]},{"op":"midpoint","name":"O","a":"O1","b":"O2"},{"op":"sphere","center":"O","radius":2},{"op":"point","name":"A","coord":[4,0,0]},{"op":"point","name":"B","coord":[1,0,4]},{"op":"section","solid":"O1","plane":["O1","O2","A"]},{"op":"segment","a":"O1","b":"O2"},{"op":"segment","a":"O1","b":"A"},{"op":"segment","a":"O2","b":"B"},{"op":"segment","a":"A","b":"B"},{"op":"foot","name":"T","point":"O","line":"AB"},{"op":"segment","a":"O","b":"T"},{"op":"rightAngle","points":["O","T","A"]},{"op":"style","targets":["O1O2","O1A","O2B","OT"],"color":"#1f6fd1"},{"op":"labels","show":true}]
 
@@ -171,7 +172,7 @@
   const CONTROLS_PROMPT = `
 
 # 六、控件（可选）
-当用户要求"做一个按钮 / 滑动条 / 开关""演示……的运动""做一个可以……的控件"时，在 JSON 中增加 "controls" 数组（与 commands 并列；不需要控件时不要写）。控件会放到"控制"分区，用户可以把它们"上屏"到画布左上角。
+当用户要求"做一个按钮 / 滑动条 / 开关""演示……的运动""做一个可以……的控件"时，在 JSON 中增加 "controls" 数组（与 commands 并列；不需要控件时不要写）。**新画一道有动点、求最值或求范围的题时，必须给出带动图形的 slider，并加 "pin":true。**控件会放到"控制"分区，用户可以把它们"上屏"到画布左上角。
 - 滑动条：{"type":"slider","label":"M 的位置","target":"M","key":"t","min":0,"max":1} —— 拖动改变某个对象的参数（点在线上的 t、立体的 a/h/r、翻折的 angle、pointOnPlane 的 u/v 等）
 - 按钮：{"type":"button","label":"演示运动","desc":"作用说明","actions":[ ...动作... ]}
 - 开关：{"type":"toggle","label":"显示辅助线","targets":["AE","β"]} —— 勾选时显示这些对象，取消时隐藏

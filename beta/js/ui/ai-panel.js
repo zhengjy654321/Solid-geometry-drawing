@@ -415,16 +415,20 @@
       c.time = Date.now();
       const it = mode === 'chat'
         ? { k: 'ai', mode: 'chat', text: res.content, think: res.reasoning || '' }
-        : this.handleReply(res.content, res.reasoning, figs[0]);
+        : this.handleReply(res.content, res.reasoning, figs[0], fixOf ? null : text + (withProblem && !app.S.objects.length ? '\n' + SG.Problem.infoText(app.problem.info) : ''));
       c.items.push(it);
       this.saveChats();
       const base = fixOf || text;
       this.renderAI(it, body, (msg) => this.send(msg, base));
+      if (it.auto) { // 画法不合要求：自动让它重画一次
+        body.appendChild(h('div', { class: 'note' }, '画法不合要求，正在自动让 AI 重画…'));
+        this.send('你给出的图不合要求：' + it.err + '\n画布仍然是空的，请重新给出完整的指令。', base);
+      }
       this.log.scrollTop = this.log.scrollHeight;
     }
 
     /** 作图模式：解析并执行 AI 的回复，返回要保存的记录 */
-    handleReply(content, reasoning, fig) {
+    handleReply(content, reasoning, fig, ask) { // ask：第一次回答时的要求原文，用来检查新画的题
       const app = this.app;
       const it = { k: 'ai', mode: 'draw', think: reasoning || '' };
       let data;
@@ -434,9 +438,12 @@
       it.thought = data.thought || '';
       const cmds = (it.cmds = Array.isArray(data.commands) ? data.commands : []);
       const ctls = (it.ctls = Array.isArray(data.controls) ? data.controls : []);
+      const empty = !app.S.objects.length;
       if (cmds.length) {
         try {
           const r = SG.AIPrompt.execute(app, cmds, fig);
+          const bad = ask != null && empty ? SG.AIPrompt.fakeSolid(app) || SG.Problem.motionByControls(app, ask, ctls) : '';
+          if (bad) { app.undo(true); app.redoStack = []; it.err = bad; it.auto = true; return it; }
           it.ok = '✓ 已执行 ' + cmds.length + ' 条指令，新建 ' + r.created.length + ' 个对象。（Ctrl+Z 可撤销）';
           const sel = r.created.filter((id) => { const o = app.S.map.get(id); return o && (o.type === 'point' || o.type === 'plane' || o.type === 'sphere'); });
           if (sel.length) app.select(sel);

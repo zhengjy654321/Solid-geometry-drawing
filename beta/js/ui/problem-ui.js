@@ -173,7 +173,7 @@
         h('div', { class: 'pb-steps' }, h('b', null, '① 输入题目'), ' → ② 确认识别结果 → ③ 生成图形与控制面板'),
         ta, this.dropZone, file, this.thumbs, this.rec.el, this.prog.el), [
         { label: '取消', onClick: () => this.close() },
-        { label: '跳过识别，直接填写', onClick: () => this.step2({ title: '', text: this.text, solid: '', given: '', points: '', asks: '', notes: '', extra: '', figure: { has: this.images.length > 0, points: {} } }) },
+        { label: '跳过识别，直接填写', onClick: () => this.step2({ title: '', text: this.text, solid: '', given: '', points: '', varies: '', asks: '', notes: '', extra: '', figure: { has: this.images.length > 0, points: {} } }) },
         { label: '识别题目', primary: true, onClick: () => this.recognize() },
       ]);
       setTimeout(() => ta.focus(), 30);
@@ -215,7 +215,7 @@
       const fig = d.figure || {};
       const im = this.images[Math.max(0, (+fig.image || 1) - 1)];
       const info = {
-        title: d.title || '', text: d.text || this.text, solid: d.solid || '', given: d.given || '', points: d.points || '', asks: d.asks || '', notes: d.notes || '', extra: '',
+        title: d.title || '', text: d.text || this.text, solid: d.solid || '', given: d.given || '', points: d.points || '', varies: d.varies || '', asks: d.asks || '', notes: d.notes || '', extra: '',
         figure: { has: !!fig.has, points: fig.points && typeof fig.points === 'object' ? fig.points : {}, image: +fig.image || 1, aspect: im ? im.h / im.w : 1 },
       };
       this.step2(info);
@@ -244,7 +244,7 @@
       this.prog = progressBox();
       const body = h('div', null,
         h('div', { class: 'pb-steps' }, '① 输入题目 → ', h('b', null, '② 确认识别结果'), ' → ③ 生成图形与控制面板'),
-        h('div', { class: 'note', style: { marginBottom: '6px' } }, '下面每一项都可以直接修改。请重点核对数据、动点（行首写 [动点]）和题目要求，确认无误后提交。'),
+        h('div', { class: 'note', style: { marginBottom: '6px' } }, '下面每一项都可以直接修改。请重点核对数据、动点（行首写 [动点]）、变化的量和题目要求，确认无误后提交。'),
         info.notes ? h('div', { class: 'info warn' }, '识别提醒：' + info.notes) : null,
         h('div', { class: 'pb-grid' },
           fld('title', '标题', 0),
@@ -252,6 +252,7 @@
           fld('solid', '几何体与已知数据', 3),
           fld('given', '其他已知条件', 3, '每行一条'),
           fld('points', '点（含动点）', 4, '每行一个；动点行首写 [动点]，并写明在哪里运动'),
+          fld('varies', '变化的量', 3, '没有动点也可能有东西在变：角度、长度、半径等，写明范围；没有就留空'),
           fld('asks', '题目要求', 3, '每问一行'),
           fld('extra', '补充说明（可选）', 2, '给 AI 的额外要求，如"把 BC 画在正前方"')),
         figBox, this.gen.el, this.prog.el);
@@ -320,7 +321,7 @@
           if (bad.length) throw new Error(bad.map((o) => S.displayName(o) + '：' + o.err).join('；'));
         } catch (e) { throw new Error('第 ' + (i + 1) + ' 条指令 ' + JSON.stringify(c) + ' 失败：' + e.message); }
       });
-      const fake = strict ? SG.AIPrompt.fakeSolid(app) : '';
+      const fake = strict ? SG.AIPrompt.fakeSolid(app) || P.motionProblem(app, info, data.panel || {}) : '';
       if (fake) throw new Error(fake);
       for (const o of S.objects) if (o.type === 'point' && !o.hidden) o.style.label = true;
     } catch (e) {
@@ -335,6 +336,7 @@
     const problem = { info: JSON.parse(JSON.stringify(info)), panel, message: data.message || '', thought: data.thought || '', createdAt: Date.now(), state: {} };
     problem.images = images;
     problem.warnings = P.validatePanel(app, panel);
+    if (P.motionProblem(app, info, panel)) problem.warnings.unshift('这道题里应该有东西在变，但这张图没有做成能动的。可以点右上角“修改重做”，在“变化的量”里写清楚什么在变、范围是多少。');
     if (useFig && info.figure && Object.keys(info.figure.points || {}).length >= 3) problem.figureView = P.fitView(app, info.figure.points, info.figure.aspect);
     S.recompute();
     app.afterChange();
