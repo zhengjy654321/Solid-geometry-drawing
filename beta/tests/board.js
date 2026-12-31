@@ -60,10 +60,25 @@ const shots = process.argv[2];
   await page.click('#flyout .tool >> nth=0'); await wait(); assert.deepStrictEqual(await faint('#toolopts, #status'), []); await page.keyboard.press('Escape');
   await page.click('#toolopts .wp .dd-toggle'); assert.deepStrictEqual(await faint('#toolopts'), []); await page.click('#toolopts .wp .dd-toggle');
 
-  step('右侧 AI 面板有叉，点了就收起');
-  await page.click('#boardbar button:text-is("✦ AI 面板")'); assert.ok(await page.isVisible('#side'));
-  if (shots) await page.screenshot({ path: shots + '/d2.png' });
-  await page.click('#side .side-close'); assert.ok(!(await page.isVisible('#side')));
+  step('右侧贴边标签：每个面板都能打开、收起；不点开几乎不占地方');
+  const rail = await page.locator('#boardrail').boundingBox(); assert.ok(rail.width < 40 && rail.height < 420, JSON.stringify(rail));
+  assert.deepStrictEqual(await faint('#boardrail, #boardbar'), []);
+  // 按钮里的字要完整显示，没有被切掉
+  assert.deepStrictEqual(await ev(() => [...document.querySelectorAll('#boardrail button, #boardbar button, #penbar button')].filter((b) => { if (!b.offsetWidth) return false; const r = document.createRange(); r.selectNodeContents(b); const t = r.getBoundingClientRect(), k = b.getBoundingClientRect(); return t.top < k.top - 1 || t.bottom > k.bottom + 1 || t.left < k.left - 1 || t.right > k.right + 1; }).map((b) => b.textContent)), []);
+  if (shots) await page.screenshot({ path: shots + '/e1.png' });
+  for (const t of ['props', 'objects', 'measures', 'problem', 'controls', 'ai']) {
+    await page.click(`#boardrail button[data-t=${t}]`); assert.ok(await page.isVisible('#side #pane-' + t) && !(await page.isVisible('#boardrail')), t);
+    if (t === 'measures' && shots) await page.screenshot({ path: shots + '/e2.png' });
+    await page.click('#side .side-close'); assert.ok(!(await page.isVisible('#side')) && await page.isVisible('#boardrail'));
+  }
+  step('菜单：顶栏的功能一个不少');
+  await page.click('#boardbar button:text-is("☰ 菜单")');
+  if (shots) await page.screenshot({ path: shots + '/e3.png' });
+  for (const a of ['new', 'open', 'save', 'viewDefault', 'viewFront', 'viewSide', 'viewTop', 'viewOblique', 'fit', 'toggleLabels', 'ai', 'settings', 'help']) assert.ok(await page.isVisible(`#topbar [data-act=${a}]`), a);
+  await page.click('#topbar .dd-toggle:has-text("导出")'); assert.ok(await page.isVisible('#topbar [data-act=exportPNG]')); await page.click('#topbar .dd-toggle:has-text("显示")'); assert.ok(await page.isVisible('#viewChecks'));
+  await page.click('#topbar [data-act=viewFront]'); assert.ok(await ev(() => SG.app.cam.az === 0)); await page.click('#topbar [data-act=viewDefault]'); await wait();
+  await page.click('#topbar [data-act=settings]'); assert.ok(await page.isVisible('#modal')); await page.click('#modal .foot button >> nth=0');
+  const sn = await ev(() => SG.app.ink.strokes.length); await page.mouse.click(300 + R[0], 80 + R[1]); await wait(); assert.ok(!(await page.isVisible('#topbar')), '点别处收起'); assert.strictEqual(await ev(() => SG.app.ink.strokes.length), sn, '收起菜单的这一下不写字');
 
   step('画笔工具条的图钉：用别的工具时也留在下面，点"笔"直接接着写');
   assert.ok(await page.isVisible('#penbar') && await ev(() => SG.app.ink.docked), '黑板模式默认常驻');

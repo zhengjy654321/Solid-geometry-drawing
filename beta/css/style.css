@@ -528,3 +528,19 @@ body.board-dark #status span[style*="#888"] { color: #a9c0b5 !important; }
 .tp-det { margin: 6px 0 12px; } .tp-det summary { cursor: pointer; color: var(--accent); }
 #toolopts .opt button.back { border-color: #f08c00; color: #d9730d; font-weight: 600; }
 body.board-dark #toolopts .opt button.back { color: #ffc078; border-color: #ffc078; }
+/* 黑板模式：右侧贴边标签、菜单 */
+#boardrail { display: none; }
+body.board.side-hidden #boardrail { position: absolute; right: 0; top: 64px; z-index: 12; display: flex; flex-direction: column; gap: 1px; border-radius: 9px 0 0 9px; overflow: hidden; border: 1px solid var(--line); border-right: none; background: var(--line); opacity: .82; }
+body.board.side-hidden #boardrail:hover { opacity: 1; }
+#boardrail button { flex: none; width: 32px; border: none; background: #fff; white-space: normal; word-break: break-all; line-height: 1.25; padding: 9px 8px; font-size: 14px; text-align: center; }
+#boardrail button[data-t=ai] { padding: 9px 4px; }
+#boardrail button:hover { background: var(--accent-soft); }
+body.board-dark #boardrail { border-color: rgba(255,255,255,.18); background: rgba(255,255,255,.18); }
+body.board-dark #boardrail button { background: #12291f; color: #edf5f0; } body.board-dark #boardrail button:hover { background: #24483a; }
+body.board.side-hidden #aibox, body.board.side-hidden #aipill { right: 46px; }
+#boardbar button.on { background: var(--accent); color: #fff; }
+body.board.board-menu #topbar { display: flex; flex-wrap: wrap; position: absolute; right: 10px; top: 56px; z-index: 60; height: auto; max-width: min(620px, calc(100% - 20px)); padding: 8px; row-gap: 4px; overflow: visible; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.3); }
+body.board #topbar :is(.brand, .spacer, [data-act=board], [data-act=togglePanel], [data-act=undo], [data-act=redo]) { display: none; }
+body.board #topbar .group:not(:has(> :not([data-act=undo]):not([data-act=redo]))) { display: none; }
+@media (max-width: 1000px) { body.board.side-hidden #boardrail { top: 132px; } body.board.board-menu #topbar { top: 90px; } }
+@media (max-width: 700px) { body.board.side-hidden #aibox { right: 46px; } }

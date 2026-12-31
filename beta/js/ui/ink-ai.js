@@ -238,7 +238,7 @@
     /** 画布上避开字迹和各种面板的最大空白区域（优先放在字迹左边） */
     freeRect(ids, skipFig) {
       const ink = this.ink, st = this.app.canvas.parentElement, W = st.clientWidth, H = st.clientHeight;
-      let x1 = W - 10, y0 = 52, y1 = H - 50;
+      let x1 = W - (this.app.board && this.app.board.on ? 50 : 10), y0 = 52, y1 = H - 50;
       const sr = st.getBoundingClientRect(), on = (e) => e && e.offsetWidth && !e.classList.contains('hidden');
       if (on(ink.bar)) { const r = ink.bar.getBoundingClientRect(), t = r.top - sr.top; if (t < H / 2) { y0 = r.bottom - sr.top + 8; y1 = H - 90; } else y1 = t - 8; }
       const vc = document.getElementById('viewctl');
