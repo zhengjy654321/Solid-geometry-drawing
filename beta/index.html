@@ -5,7 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>立体几何绘图器（测试版）</title>
   <script>window.SG_PREFIX = 'sgbeta.'; // 测试版单独保存数据，转正时删除本行</script>
-  <link rel="stylesheet" href="css/style.css">
+  <script>
+    // 浏览器会把旧网页留 10 分钟：打开时核对版本，旧了就自动换成最新的（每个新版本只换一次，不会反复刷新）
+    window.SG_VER = "6c2c2642c45e610a";
+    if (/^http/.test(location.protocol)) (async function () {
+      try {
+        var r = await fetch('version.txt', { cache: 'no-store' }), v = r.ok ? (await r.text()).trim() : '';
+        if (!/^[0-9a-f]{16}$/.test(v) || v === SG_VER || sessionStorage.getItem('sgbeta.ver') === v) return;
+        sessionStorage.setItem('sgbeta.ver', v);
+        await fetch(location.pathname, { cache: 'reload' });
+        location.reload();
+      } catch (e) { /* 断网时照常使用 */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="css/style.css?v=6c2c2642c45e610a">
 </head>
 <body>
   <header id="topbar">
@@ -100,49 +113,49 @@
   <input type="file" id="fileInput" accept=".json,application/json" class="hidden">
 
   <!-- 核心（无 DOM 依赖） -->
-  <script src="js/core/vec.js"></script>
-  <script src="js/core/exact.js"></script>
-  <script src="js/core/style.js"></script>
-  <script src="js/core/scene.js"></script>
-  <script src="js/core/solids.js"></script>
-  <script src="js/core/measure.js"></script>
-  <script src="js/core/commands.js"></script>
-  <script src="js/core/textvars.js"></script>
-  <script src="js/core/shapes.js"></script>
+  <script src="js/core/vec.js?v=6c2c2642c45e610a"></script>
+  <script src="js/core/exact.js?v=6c2c2642c45e610a"></script>
+  <script src="js/core/style.js?v=6c2c2642c45e610a"></script>
+  <script src="js/core/scene.js?v=6c2c2642c45e610a"></script>
+  <script src="js/core/solids.js?v=6c2c2642c45e610a"></script>
+  <script src="js/core/measure.js?v=6c2c2642c45e610a"></script>
+  <script src="js/core/commands.js?v=6c2c2642c45e610a"></script>
+  <script src="js/core/textvars.js?v=6c2c2642c45e610a"></script>
+  <script src="js/core/shapes.js?v=6c2c2642c45e610a"></script>
   <!-- 渲染 -->
-  <script src="js/render/camera.js"></script>
-  <script src="js/render/renderer.js"></script>
-  <script src="js/render/backend.js"></script>
+  <script src="js/render/camera.js?v=6c2c2642c45e610a"></script>
+  <script src="js/render/renderer.js?v=6c2c2642c45e610a"></script>
+  <script src="js/render/backend.js?v=6c2c2642c45e610a"></script>
   <!-- 界面 -->
-  <script src="js/lib/marked.min.js"></script>
-  <script src="js/lib/purify.min.js"></script>
-  <script src="js/core/figs.js"></script>
-  <script src="js/core/flat.js"></script>
-  <script src="js/ui/dom.js"></script>
-  <script src="js/ui/md.js"></script>
-  <script src="js/ui/app.js"></script>
-  <script src="js/ui/tools.js"></script>
-  <script src="js/ui/toolprefs.js"></script>
-  <script src="js/ui/interact.js"></script>
-  <script src="js/ui/quick.js"></script>
-  <script src="js/ui/panels.js"></script>
-  <script src="js/ui/textui.js"></script>
-  <script src="js/ui/joystick.js"></script>
-  <script src="js/ui/viewctl.js"></script>
-  <script src="js/ai/prompt.js"></script>
-  <script src="js/ai/client.js"></script>
-  <script src="js/ai/keys.js"></script>
-  <script src="js/ai/vault.js"></script>
-  <script src="js/ai/problem.js"></script>
-  <script src="js/ui/actions.js"></script>
-  <script src="js/ui/controls.js"></script>
-  <script src="js/ui/hud.js"></script>
-  <script src="js/ui/models.js"></script>
-  <script src="js/ui/ai-panel.js"></script>
-  <script src="js/ui/problem-ui.js"></script>
-  <script src="js/ui/board.js"></script>
-  <script src="js/ui/ink-ai.js"></script>
-  <script src="js/ui/ink.js"></script>
-  <script src="js/ui/main.js"></script>
+  <script src="js/lib/marked.min.js?v=6c2c2642c45e610a"></script>
+  <script src="js/lib/purify.min.js?v=6c2c2642c45e610a"></script>
+  <script src="js/core/figs.js?v=6c2c2642c45e610a"></script>
+  <script src="js/core/flat.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/dom.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/md.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/app.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/tools.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/toolprefs.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/interact.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/quick.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/panels.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/textui.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/joystick.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/viewctl.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ai/prompt.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ai/client.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ai/keys.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ai/vault.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ai/problem.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/actions.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/controls.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/hud.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/models.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/ai-panel.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/problem-ui.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/board.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/ink-ai.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/ink.js?v=6c2c2642c45e610a"></script>
+  <script src="js/ui/main.js?v=6c2c2642c45e610a"></script>
 </body>
 </html>
