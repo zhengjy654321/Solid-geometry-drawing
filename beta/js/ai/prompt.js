@@ -109,6 +109,25 @@
 44. {"op":"release","target":"P"} —— 解除点的约束（如沿法向拉起的点、垂足），变为相对基点的平移或自由点；之后可用 setParam 修改 "vec.0" / "vec.1" / "vec.2"（相对基点的 Δx、Δy、Δz），或用 moveTo 移动自由点
 45. {"op":"constrain","target":"F","anchor":"A","mode":"plane","axisPlane":"yz"} —— 让点 F 保持到 A 的距离不变，绕 A 转动：mode 为 "space" 时在空间中转动；mode 为 "plane" 时锁定在过 A 且与某平面平行的平面内，平面用 "axisPlane"（xy / yz / xz）、"plane"（已有平面）或 "containAxis"（x / y / z，表示包含当前连线且平行于该坐标轴的平面）指定。之后可用 setParam 修改 "th"（面内角度）或 "len" 
 
+## 通用图形（上面的模板画不出来时，用这些基本操作组合）
+46. {"op":"cut","target":"球O","plane":["A","B","C"],"keep":"P","name":"上半部分"} —— 用平面切开立体、球或曲面，只留一侧，并自动隐藏原来的对象。keep：要保留的那一侧的任意一个点（点名或 [x,y,z] 坐标），也可写 "above"（z 较大的一侧）/ "below"；"cap":false 不封切面；"hideOriginal":false 保留原对象。结果可以继续切（如切两次、三次得到更小的一块），或用另一个平面切出另一块。平面可以是已有的面、平面名或三个点；没有合适的面时先用 plane 指令作一个（可再用 style 设 "hidden":true 隐藏）。
+47. {"op":"revolve","points":["A","B","C","D"],"axis":["A","B"],"angle":360} —— 平面图形绕直线旋转成的旋转体：points 为多边形各顶点（"closed":false 时是折线），或用 "curve":"曲线名" 旋转一条曲线 / 圆；angle 可小于 360
+48. {"op":"ruled","from":"<圆的 id、曲线名或多边形名>","apex":"P"} —— 直纹面：每一点连到顶点 apex（任意锥，顶点不必在正上方）；"vector":["O","O1"] 代替 apex 时沿该方向平移（任意柱）；"to":"另一个圆 / 曲线 / 多边形 / 线段" 时对应点相连（台、扭曲面，"flip":true 反向对应）；"caps":false 不封底
+49. {"op":"curve","name":"c","x":"2cos(t)","y":"sin(t)","z":"0","t":[0,"2pi"]} —— 参数曲线（椭圆、抛物线、双曲线、螺旋线、任意空间曲线）；"fill":true 填充闭合平面曲线的内部
+50. {"op":"surface","name":"S1","x":"(R+r*cos(v))*cos(u)","y":"(R+r*cos(v))*sin(u)","z":"r*sin(v)","u":[0,"2pi"],"v":[0,"2pi"],"vars":{"R":2,"r":0.6}} —— 参数曲面（椭球、圆环、抛物面、鞍面、球面的一部分等），u、v 给范围
+   curve 与 surface 通用：算式是字符串，可用 + - * / ^、sin cos tan asin acos atan sqrt abs exp ln min max、pi，角度一律用弧度；"vars" 中的量会变成可拖动的参数（之后可用 setParam，key 为 "vars.R"）。默认用世界坐标；可用 "origin":"O"（或坐标）作原点、"axis":["O","P"]（或平面名，取法线）作局部 z 轴、"xdir":"A" 确定局部 x 轴方向，这样图形会跟着这些点移动。
+51. {"op":"arc","center":"O","from":"A","to":"B","fill":"sector"} —— 圆弧（半径为 OA，画到射线 OB）；fill 为 "sector" 扇形、"segment" 弓形，省略则只画弧；"large":true 画另一侧的弧（侧面展开图、扇环等可用它）
+52. {"op":"pointOnCurve","name":"M","curve":"c","t":0.3} —— 曲线上的动点，t 从 0 到 1；"locked":true 为定点
+53. {"op":"polyhedron","points":[...可省略...],"faces":[["A","B","C"],["A","C","D"],...]} —— 任意多面体，逐个给出每个面的顶点，可以是凹的（挖去一块、拼接而成的组合体等；凸的用 hull 更方便）
+   曲线、曲面的外观用 style 修改："color" 线条颜色，"fillColor"、"fillOpacity" 填充，"mode"："shaded"（默认）/"wire"（带网格线）/"outline"（只画轮廓），"occlude":false 不遮挡别的线。
+
+**遇到没有现成指令的图形时，不要直接说做不到**，按下面的思路组合：
+- 只要某立体的一部分 → cut（一次或多次）；绕轴对称的形状 → revolve，或 surface 公式；倾斜的柱、锥 → ruled；弯曲的线、面 → curve / surface；棱角分明的不规则体 → polyhedron 或 hull；几个部分拼成的组合体 → 分别画出各部分，公共的面用同一组点。
+- 想隐藏多余的部分：style 设 "hidden":true（可作用于点、棱、面、整个立体），或 delete。
+- 截面、阴影区域、展开图等平面图形：先算出各顶点，用 polygon / arc / curve 的 fill 画出。
+- 实在只能近似时，用足够多的点画出近似图形，并在 message 中说明。
+- 曲面、切割体不能用 measure 量体积和面积，需要时自己推导，把结果写在 message 里。
+
 # 四、作图要求
 - 优先使用构造型指令（midpoint、foot、intersection、plane 的各种 mode、section、circumsphere 等），而不是自己算坐标。这样用户改动原图时，新作的图会自动跟随。
 - 需要计算坐标时，请根据场景数据仔细计算并自行验算。
@@ -160,6 +179,7 @@
   /** 对话模式：只交流，不作图 */
   const CHAT_PROMPT = `你是"立体几何绘图器"中的立体几何助手，正在和用户（多为高中师生）对话。
 - 每次用户消息前会附上当前画布上的图形数据（JSON：对象、坐标、度量值等），有时还会附上一道题目的信息；请结合它们回答。
+- 消息中可能附有画布截图（含用户手写的板书），请结合板书内容回答，例如检查解题步骤是否正确。
 - 这是对话模式：不要输出作图指令或 JSON，直接用中文回答，讲清楚思路，必要时给出推导和精确值（如 √6/3、arctan√2）。
 - 公式用普通文本书写（如 AB = √(1² + 2²) = √5），不要用 LaTeX。
 - 回答简洁、有条理；如果用户想让你画图，提醒他切换到"作图"模式。`;
@@ -174,7 +194,14 @@
   }
 
   /** 把场景转为发送给 AI 的精简 JSON */
-  function describeScene(app) { return app.figs && app.figs.multi ? app.figs.local((f) => describe(app, f)) : describe(app); }
+  /** ids：要描述的图形（并排多个图形时）；省略则为当前图形 */
+  function describeScene(app, ids) {
+    const F = app.figs;
+    if (!F || !F.multi) return describe(app);
+    const list = (ids || []).filter((id) => app.S.fig(id));
+    if (list.length < 2) return F.local((f) => describe(app, f), list[0]);
+    return { figures: list.map((id) => F.local((f) => Object.assign({ fig: f.id, title: F.name(f.id) }, describe(app, f)), id)) };
+  }
   function describe(app, fig) {
     const S = app.S;
     S.recompute();
@@ -183,7 +210,7 @@
     const nm = (id) => { const o = S.map.get(id); return o ? S.displayName(o) : '?'; };
     const ref = (x) => (Array.isArray(x) ? x.map(nm) : x == null ? null : nm(x));
     const out = {
-      points: [], segments: [], lines: [], rays: [], polygons: [], planes: [], solids: [], spheres: [], circles: [], folds: [], measures: [],
+      points: [], segments: [], lines: [], rays: [], polygons: [], planes: [], solids: [], spheres: [], circles: [], folds: [], measures: [], curves: [], surfaces: [], texts: [],
     };
     for (const o of S.objects) {
       if (o.err || (fig && S.figOf(o.id) !== fig.id)) continue; // 并排多个图形时只描述当前这个
@@ -203,14 +230,17 @@
         }
         case 'plane': if (!o.hidden || o.name) out.planes.push({ name: S.displayName(o), def: desc, point: pv(o.v.o), normal: pv(o.v.n) }); break;
         case 'solid': {
-          const e = { name: o.name, def: desc };
+          const e = { name: o.name, def: desc, hidden: o.hidden || undefined };
           if (o.def.kind === 'tpl') { e.shape = o.def.tpl; e.params = o.def.params; }
           if (o.verts) e.vertices = o.verts.map(nm);
           if (o.v.curved) { const c = o.v.curved; Object.assign(e, { baseCenter: pv(c.c0), axis: pv(c.n), r1: r(c.r1), r2: r(c.r2), height: r(c.h) }); }
           out.solids.push(e);
           break;
         }
-        case 'sphere': out.spheres.push({ name: S.displayName(o), def: desc, center: pv(o.v.c), radius: r(o.v.r) }); break;
+        case 'curve': out.curves.push({ name: o.name, def: desc, closed: o.v.closed || undefined, hidden: o.hidden || undefined }); break;
+        case 'surface': out.surfaces.push({ name: o.name, def: desc, params: o.def.vars, hidden: o.hidden || undefined }); break;
+        case 'mark': if (o.def.kind === 'text' && !o.hidden) out.texts.push({ text: o.def.text, at: o.def.at ? nm(o.def.at) : o.def.line ? ref(o.def.line) : pv(o.v.p) }); break;
+        case 'sphere': out.spheres.push({ name: S.displayName(o), hidden: o.hidden || undefined, def: desc, center: pv(o.v.c), radius: r(o.v.r) }); break;
         case 'circle': out.circles.push({ id: o.id, def: desc, center: pv(o.v.c), radius: r(o.v.r), normal: pv(o.v.n) }); break;
         case 'fold': out.folds.push({ axis: nm(o.def.a) + nm(o.def.b), angle: o.def.angle }); break;
         case 'measure': { const f = SG.Measure.format(o.v); out.measures.push({ label: S.displayName(o), value: f.main + (f.exact ? ' (= ' + f.exact + ')' : '') }); break; }
@@ -228,9 +258,9 @@
   /** opts: { problem: 是否附带题目, chat: 对话模式 } */
   function buildUserMessage(app, text, opts) {
     opts = opts || {};
-    const scene = describeScene(app);
+    const scene = describeScene(app, opts.figs);
     const pb = opts.problem ? problemContext(app) : '';
-    return (pb ? pb + '\n\n' : '') + '【当前图形】\n```json\n' + JSON.stringify(scene) + '\n```\n\n' + (opts.chat ? '【用户】\n' : '【作图要求】\n') + text;
+    return (pb ? pb + '\n\n' : '') + '【当前图形】\n```json\n' + JSON.stringify(scene) + '\n```\n\n' + (scene.figures ? '（画布上有 ' + scene.figures.length + ' 个独立的图形，各用自己的坐标系，点名可能重复。' + (opts.chat ? '回答时说明是哪个图形。' : '每条作图指令都要加 "fig":"图形编号"（如 "fig":"' + scene.figures[0].fig + '"），说明作在哪个图形上。') + '）\n\n' : '') + (opts.board ? '（附图是当前画布的截图，白底显示，包含图形和用户手写的板书、批注。请结合板书理解问题；看不清的字请指出。）\n\n' : '') + (opts.chat ? '【用户】\n' : '【作图要求】\n') + text;
   }
 
   /** 从模型回复中提取 JSON 对象 */
@@ -278,12 +308,23 @@
   }
 
   /** 执行 AI 返回的指令（作为一个撤销步骤，任何一条失败则整体回滚） */
-  function execute(app, commands) {
+  function execute(app, commands, fig) {
     if (!Array.isArray(commands)) throw new Error('commands 不是数组');
     const snap = app.snapshot();
     let res;
     try {
-      res = app.figs && app.figs.multi ? app.figs.local(() => runAll(app, commands)) : runAll(app, commands);
+      if (app.figs && app.figs.multi) {
+        // 每条指令可用 fig 指明作在哪个图形上；相邻且相同的合在一起执行
+        res = { log: [], created: [] };
+        for (let i = 0; i < commands.length;) {
+          const f = app.S.fig(commands[i] && commands[i].fig) ? commands[i].fig : fig;
+          let j = i + 1;
+          while (j < commands.length && (app.S.fig(commands[j] && commands[j].fig) ? commands[j].fig : fig) === f) j++;
+          const r = app.figs.local(() => runAll(app, commands.slice(i, j), i), f);
+          res.log.push(...r.log); res.created.push(...r.created);
+          i = j;
+        }
+      } else res = runAll(app, commands);
     } catch (e) {
       app.restore(snap);
       app.afterChange();
@@ -294,7 +335,7 @@
     return res;
   }
   /** 依次执行指令；出错时抛出，由调用者用快照恢复 */
-  function runAll(app, commands) {
+  function runAll(app, commands, base) {
     const log = [];
     const created = [];
     {
@@ -308,7 +349,7 @@
           if (bad.length) throw new Error(bad.map((o) => app.S.displayName(o) + '：' + o.err).join('；'));
           log.push({ ok: true, i, cmd: c });
         } catch (e) {
-          const err = new Error('第 ' + (i + 1) + ' 条指令 ' + JSON.stringify(c) + ' 执行失败：' + e.message);
+          const err = new Error('第 ' + (i + 1 + (base || 0)) + ' 条指令 ' + JSON.stringify(c) + ' 执行失败：' + e.message);
           err.index = i;
           throw err;
         }

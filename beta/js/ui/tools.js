@@ -399,6 +399,44 @@
   }
 
   // ============================================================ 分类
+  // ---------------------------------------------------------------- 通用图形
+  tool({
+    id: 'cutKeep', label: '切开，只留一侧', desc: '用平面切立体、球或曲面，只留一侧（半球、球冠、斜截的圆柱、切掉一角的正方体……）；可以接着再切',
+    inputs: [{ type: 'cuttable' }, PL('选择切割平面（或三个点）')],
+    options: [{ key: 'keep', label: '保留', type: 'select', def: 'above', options: [{ value: 'above', label: '上方 / 左后方' }, { value: 'below', label: '下方 / 右前方' }] }, { key: 'cap', label: '封上切面', type: 'check', def: true }],
+    run: (app, a, o) => app.C.exec({ op: 'cut', target: a[0], plane: a[1], keep: o.keep, cap: o.cap }).main,
+  });
+  tool({
+    id: 'revolveT', label: '旋转体', desc: '多边形、圆或曲线绕一条直线旋转一周（或指定角度）', inputs: [{ type: 'loop', label: '选择要旋转的多边形、圆或曲线' }, L('选择旋转轴')],
+    options: [{ key: 'ang', label: '角度', type: 'number', def: 360 }],
+    run: (app, a, o) => { const x = app.S.map.get(a[0]); return app.C.exec(Object.assign({ op: 'revolve', axis: a[1], angle: o.ang }, x.type === 'polygon' ? { points: x.def.pts } : { curve: a[0] })).main; },
+  });
+  tool({ id: 'ruledCone', label: '斜圆锥 / 任意锥面', desc: '圆、曲线或多边形上每一点都连到一个顶点', inputs: [{ type: 'loop' }, P('选择顶点（可新建）')], run: (app, a) => app.C.exec({ op: 'ruled', from: a[0], apex: a[1] }).main });
+  tool({ id: 'ruledCyl', label: '斜圆柱 / 任意柱面', desc: '把圆、曲线或多边形沿两点的方向平移，扫出柱面', inputs: [{ type: 'loop' }, P('平移的起点（如底面圆心）'), P('平移到哪里（如上底面圆心）')], run: (app, a) => app.C.exec({ op: 'ruled', from: a[0], vector: [a[1], a[2]] }).main });
+  tool({
+    id: 'arcT', label: '圆弧 / 扇形', desc: '依次选圆心、起点、终点方向', inputs: [P('选择圆心'), P('选择起点'), P('选择终点（只取方向）')],
+    options: [{ key: 'fill', label: '画成', type: 'select', def: 'none', options: [{ value: 'none', label: '圆弧' }, { value: 'sector', label: '扇形' }, { value: 'segment', label: '弓形' }] }, { key: 'large', label: '另一侧的弧', type: 'check', def: false }],
+    run: (app, a, o) => app.C.exec({ op: 'arc', center: a[0], from: a[1], to: a[2], fill: o.fill === 'none' ? null : o.fill, large: o.large }).main,
+  });
+  tool({ id: 'curvePt', label: '曲线上的动点', desc: '在曲线上放一个可以拖动的点', inputs: [{ type: 'curve' }], run: (app, a) => app.C.exec({ op: 'pointOnCurve', curve: a[0], t: 0.3 }).main });
+  const formula = (id, label, desc, title, fields, note, make) => tool({
+    id, label, desc, action: true,
+    async activate(app) {
+      const r = await UI.form(title, fields, '创建', h('div', { class: 'info' }, note));
+      if (!r) return;
+      const o = app.change(label, () => app.C.exec(make(r)).main);
+      if (o) { app.select(o); app.afterTemplate(o); }
+    },
+  });
+  formula('curveF', '曲线（公式）', '椭圆、抛物线、螺旋线……任意参数曲线', '参数曲线', [
+    { key: 'x', label: 'x =', type: 'text', value: '2cos(t)' }, { key: 'y', label: 'y =', type: 'text', value: 'sin(t)' }, { key: 'z', label: 'z =', type: 'text', value: '0' },
+    { key: 't0', label: 't 从', type: 'text', value: '0' }, { key: 't1', label: 't 到', type: 'text', value: '2pi' }],
+    '用参数 t 写出坐标，角度用弧度。例：椭圆 2cos(t), sin(t), 0；螺旋线 cos(t), sin(t), t/4；抛物线 t, t^2, 0（t 从 -2 到 2）。', (r) => ({ op: 'curve', x: r.x, y: r.y, z: r.z, t: [r.t0, r.t1] }));
+  formula('surfF', '曲面（公式）', '椭球、圆环、抛物面、马鞍面……任意参数曲面', '参数曲面', [
+    { key: 'x', label: 'x =', type: 'text', value: 'u' }, { key: 'y', label: 'y =', type: 'text', value: 'v' }, { key: 'z', label: 'z =', type: 'text', value: '(u^2-v^2)/3' },
+    { key: 'u0', label: 'u 从', type: 'text', value: '-2' }, { key: 'u1', label: 'u 到', type: 'text', value: '2' }, { key: 'v0', label: 'v 从', type: 'text', value: '-2' }, { key: 'v1', label: 'v 到', type: 'text', value: '2' }],
+    '用参数 u、v 写出坐标，角度用弧度。例：圆环 (2+0.6cos(v))cos(u), (2+0.6cos(v))sin(u), 0.6sin(v)，u、v 都从 0 到 2pi；椭球 2cos(u)cos(v), sin(u)cos(v), sin(v)，u 从 0 到 2pi，v 从 -pi/2 到 pi/2。', (r) => ({ op: 'surface', x: r.x, y: r.y, z: r.z, u: [r.u0, r.u1], v: [r.v0, r.v1] }));
+
   // ---------------------------------------------------------------- 选择
   tool({
     id: 'lassoSel', label: '圈选', desc: '画一个圈，选中圈里的全部对象；圈住整个图形后可以固定到二维', inputs: [],
@@ -428,8 +466,8 @@
     { id: 'plane', label: '面', tools: ['polygon', 'plane3', 'planeAxis', 'planePerpLine', 'planeParallel', 'planeLinePerp', 'planeLineAngle', 'setWork', 'setViewBase'] },
     { id: 'shape2d', label: '平面图形', tools: TPL2.map((k) => 'tpl_' + k).concat(['tpl_circle']) },
     { id: 'solid', label: '立体', tools: TPL3.map((k) => 'tpl_' + k).concat(['tpl_sphere']), sub: { title: '由底面生成（先用"多边形"画底面）', tools: ['extrudePrism', 'extrudeOblique', 'extrudePyramid', 'pyramidApex', 'extrudeFrustum', 'hull'] } },
-    { id: 'sphere', label: '球与圆', tools: ['circumSphere', 'inSphere', 'midSphere', 'circum4', 'sphereSection', 'sphereSolid', 'sphereCR', 'sphereCP', 'circleCR', 'circle3'] },
-    { id: 'section', label: '截面折叠', tools: ['section', 'fold', 'rotatePoint'] },
+    { id: 'sphere', label: '球与圆', tools: ['circumSphere', 'inSphere', 'midSphere', 'circum4', 'sphereSection', 'sphereSolid', 'sphereCR', 'sphereCP', 'circleCR', 'circle3'], sub: { title: '曲线与曲面', tools: ['arcT', 'curveF', 'curvePt', 'surfF', 'ruledCone', 'ruledCyl'] } },
+    { id: 'section', label: '截面折叠', tools: ['section', 'cutKeep', 'revolveT', 'fold', 'rotatePoint'] },
     { id: 'measure', label: '度量', tools: measureTools },
     { id: 'mark', label: '标注轨迹', tools: ['rightAngle', 'angleMark', 'trace'] },
     { id: 'text', label: '文字', tools: ['text'] },

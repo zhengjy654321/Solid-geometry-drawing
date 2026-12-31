@@ -18,6 +18,8 @@
       case 'circle': return { color: '#1a1a1a', width: 1.5, dash: 'auto', label: false };
       case 'sphere': return { mode: 'shaded', color: '#5b9be0', opacity: 0.32, density: 8, equator: true, lineColor: '#1a1a1a', width: 1.4, occlude: false, label: false };
       case 'solid': return { color: '#1a1a1a', width: 1.6, label: false };
+      case 'curve': return { color: '#1a1a1a', width: 1.6, dash: 'auto', fillColor: '#f5a623', fillOpacity: 0.25, label: false };
+      case 'surface': return { mode: 'shaded', color: '#1a1a1a', width: 1.5, fillColor: '#5b9be0', fillOpacity: 0.26, occlude: true, label: false };
       case 'trace': return { color: '#e0218a', width: 1.6 };
       case 'measure': return { show: true, color: '#0b7a35' };
       case 'mark': return { color: '#1a1a1a', width: 1.2, size: 0.25 };

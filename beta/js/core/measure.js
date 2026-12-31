@@ -141,6 +141,13 @@
         const vol = cv.type === 'cylinder' ? Math.PI * r1 * r1 * h : cv.type === 'cone' ? (Math.PI * r1 * r1 * h) / 3 : (Math.PI * h * (r1 * r1 + r1 * r2 + r2 * r2)) / 3;
         return { value: vol, unit: 'vol', at: V.mid(cv.c0, cv.c1) };
       }
+      const of = c.scene.map.get(d.solid).def.faces;
+      if (of) { // 任意多面体（可以是凹的）：按有向面求代数和
+        const F = of.map((f) => f.map((id) => c.pt(id))), o0 = V.centroid(F.flat());
+        let s = 0;
+        for (const f of F) for (let i = 1; i + 1 < f.length; i++) s += V.dot(V.sub(f[0], o0), V.cross(V.sub(f[i], o0), V.sub(f[i + 1], o0))) / 6;
+        return { value: Math.abs(s), unit: 'vol', at: o0 };
+      }
       const faces = solidFaces(c.scene, c, d.solid);
       if (!faces.length) throw new Error('该立体没有面');
       const all = [].concat(...faces);

@@ -79,6 +79,11 @@
         onChange: () => {
           const m = this.modelSel.get();
           if (!m) return;
+          if (this.boardOn() && !this.canSee(m)) { // 附带板书时只能用看图模型
+            UI.toast('这个模型看不了图片，附带板书时只能用 Flash。想用它请先取消勾选“附带板书”', 'err');
+            this.modelSel.set('deepseek-flash');
+            return;
+          }
           if (this.cfg.think) this.cfg.modelThink = m; else this.cfg.modelFast = m;
           this.app.saveSettings();
         },
@@ -104,11 +109,18 @@
       this.chkProblem = h('input', { type: 'checkbox', checked: cfg.attachProblem !== false });
       this.chkProblem.addEventListener('change', () => { this.cfg.attachProblem = this.chkProblem.checked; this.app.saveSettings(); });
       this.problemLbl = h('label', { class: 'ai-chk', title: '把当前题目（题目信息与控制面板）一并发送给 AI' }, this.chkProblem, h('span', null, '附带当前题目'));
+      this.chkBoard = h('input', { type: 'checkbox' });
+      this.chkBoard.addEventListener('change', () => this.syncBoard(true));
+      this.boardLbl = h('label', { class: 'ai-chk', title: '把当前画面（图形、手写的板书和批注）作为图片一起发给 AI，只有能看图的模型可用' }, this.chkBoard, h('span', null, '附带板书'));
+      this.figRow = h('div', { class: 'ai-figs' });
+      this.targets = null; // 正在问的图形：null 为自动（当前图形），否则为选定的图形 id
+      this.app.on('draw', () => this.syncFigs());
       this.hint = h('span', { class: 'grow' });
-      p.appendChild(h('div', { class: 'ai-input' }, this.input, h('div', { class: 'row' }, this.problemLbl, this.hint, this.sendBtn)));
+      p.appendChild(h('div', { class: 'ai-input' }, this.figRow, this.input, h('div', { class: 'row' }, this.problemLbl, this.boardLbl, this.hint, this.sendBtn)));
       this.updateModel();
       this.syncMode();
       this.syncProblem();
+      this.syncFigs();
       this.renderLog();
     }
     syncMode() {
@@ -121,6 +133,55 @@
       this.pane.classList.toggle('chat-mode', chat);
       this.tips.innerHTML = '';
       for (const t of TIPS[this.mode]) this.tips.appendChild(h('button', { onclick: () => { this.input.value = t; this.input.focus(); } }, t));
+    }
+    // ---------------------------------------------------------- 附带板书
+    boardOn() { return !!(this.chkBoard && this.chkBoard.checked); }
+    /** 该模型能不能看图（DeepSeek 只有 Flash 能看；其他接口不作限制） */
+    canSee(m) { return this.cfg.provider !== 'deepseek' || m === 'deepseek-flash'; }
+    syncBoard(tell) {
+      const cur = this.cfg.think ? this.cfg.modelThink : this.cfg.modelFast;
+      if (this.boardOn() && !this.canSee(cur)) {
+        this.modelSel.set('deepseek-flash'); // 只是临时换，取消勾选后换回原来的
+        if (tell) UI.toast('原来选的模型看不了图片，附带板书时先换成 Flash');
+      } else this.modelSel.set(cur);
+    }
+    // ---------------------------------------------------------- 正在问哪个图形
+    figIds() {
+      const F = this.app.figs;
+      if (!F.multi) return [];
+      const t = (this.targets || []).filter((id) => this.app.S.fig(id));
+      if (t.length) return t;
+      const c = F.cur();
+      return c ? [c.id] : [];
+    }
+    syncFigs() {
+      const F = this.app.figs, S = this.app.S;
+      if (this.targets && !this.targets.some((id) => S.fig(id))) this.targets = null;
+      const on = this.figIds(), key = JSON.stringify([!!this.targets, on, S.objects.length, S.figs.map((f) => [f.id, !!f.pin])]);
+      if (key === this._figKey) return;
+      this._figKey = key;
+      const row = this.figRow;
+      row.innerHTML = '';
+      row.append(h('span', { class: 'lb' }, '正在问：'));
+      if (!S.objects.length) { row.append(h('span', { class: 'lb' }, '（画布是空的）')); return; }
+      if (!F.multi || F.list.length < 2) { row.append(h('span', { class: 'one' }, (F.multi ? F.name(F.list[0].id) : F.nameOf(S.objects)))); return; }
+      const chip = (label, active, title, fn) => h('button', { class: active ? 'on' : '', title, onclick: fn }, label);
+      row.append(chip('自动', !this.targets, '跟着你最近操作的图形走', () => { this.targets = null; this.flashFigs(this.figIds()); this.syncFigs(); }));
+      F.list.forEach((f, i) => row.append(chip((on.includes(f.id) ? '✓ ' : '') + '图' + (i + 1) + ' ' + F.name(f.id) + (f.pin ? ' 📌' : ''), on.includes(f.id), '点一下选上 / 去掉，可以选多个', () => {
+        const t = new Set(this.targets || []);
+        if (t.has(f.id)) t.delete(f.id); else t.add(f.id);
+        this.targets = t.size ? S.figs.filter((x) => t.has(x.id)).map((x) => x.id) : null;
+        this.flashFigs(this.figIds());
+        this.syncFigs();
+      })));
+      row.append(chip('全选', on.length === F.list.length, '同时问全部图形', () => { this.targets = F.list.map((f) => f.id); this.flashFigs(this.targets); this.syncFigs(); }));
+    }
+    /** 在画布上闪一下选中的图形 */
+    flashFigs(ids) {
+      const app = this.app, hl = (app.pickHL = ids.flatMap((id) => app.figs.objects(id)).filter((o) => o.type !== 'polygon').map((o) => o.id));
+      app.render();
+      clearTimeout(this._ff);
+      this._ff = setTimeout(() => { if (app.pickHL === hl) { app.pickHL = []; app.render(); } }, 900);
     }
     syncProblem() {
       const has = !!(this.app.problem && this.app.problem.info);
@@ -143,6 +204,7 @@
       const cfg = this.cfg;
       this.modelSel.set(cfg.think ? cfg.modelThink : cfg.modelFast);
       for (const b of this.swThink.children) b.classList.toggle('on', b.dataset.v === (cfg.think ? '1' : '0'));
+      if (this.chkBoard) this.syncBoard();
       this.effSel.value = cfg.effort || 'high';
       this.effSel.disabled = !cfg.think;
       this.effSel.title = cfg.think ? '思考强度：越高想得越久、越仔细，也更慢、更贵' : '开启思考后才能选择思考强度';
@@ -274,8 +336,10 @@
       if (this.busy) { this.busy.abort(); return; }
       const cfg = this.cfg, app = this.app;
       if (!cfg.apiKey) { this.welcome(); openSettings(app, 'ai'); return; }
+      const board = this.boardOn(), figs = this.figIds();
       const model = this.modelSel.get() || (cfg.think ? cfg.modelThink : cfg.modelFast);
       if (!model) { UI.toast('请先选择模型', 'err'); return; }
+      if (board && !this.canSee(model)) { UI.toast('这个模型看不了图片，请换成 Flash 或取消“附带板书”', 'err'); return; }
       if (this.showList) this.closeList();
       const mode = this.mode;
       const c = this.ensureChat();
@@ -288,10 +352,11 @@
       }
       const request = fixOf ? text + '\n原始要求：' + fixOf : text;
       const withProblem = this.chkProblem.checked && !!(app.problem && app.problem.info);
-      const userMsg = SG.AIPrompt.buildUserMessage(app, request, { problem: withProblem, chat: mode === 'chat' });
+      const userMsg = SG.AIPrompt.buildUserMessage(app, request, { problem: withProblem, chat: mode === 'chat', figs, board });
+      const content = board ? [{ type: 'text', text: userMsg }, { type: 'image_url', image_url: { url: app.ink.ai.viewImage() } }] : userMsg;
       const keep = Math.max(0, (cfg.history || 6) * 2);
       const system = mode === 'chat' ? SG.AIPrompt.CHAT_PROMPT : SG.AIPrompt.SYSTEM_PROMPT + SG.AIPrompt.CONTROLS_PROMPT;
-      const messages = [{ role: 'system', content: system }].concat(c.hist.slice(-keep), [{ role: 'user', content: userMsg }]);
+      const messages = [{ role: 'system', content: system }].concat(c.hist.slice(-keep), [{ role: 'user', content }]);
       const think = h('div', { class: 'think' });
       const det = h('details', { open: true }, h('summary', null, '思考过程'), think);
       const body = h('div', null, '…');
@@ -337,7 +402,7 @@
       c.time = Date.now();
       const it = mode === 'chat'
         ? { k: 'ai', mode: 'chat', text: res.content, think: res.reasoning || '' }
-        : this.handleReply(res.content, res.reasoning);
+        : this.handleReply(res.content, res.reasoning, figs[0]);
       c.items.push(it);
       this.saveChats();
       const base = fixOf || text;
@@ -346,7 +411,7 @@
     }
 
     /** 作图模式：解析并执行 AI 的回复，返回要保存的记录 */
-    handleReply(content, reasoning) {
+    handleReply(content, reasoning, fig) {
       const app = this.app;
       const it = { k: 'ai', mode: 'draw', think: reasoning || '' };
       let data;
@@ -358,14 +423,14 @@
       const ctls = (it.ctls = Array.isArray(data.controls) ? data.controls : []);
       if (cmds.length) {
         try {
-          const r = SG.AIPrompt.execute(app, cmds);
+          const r = SG.AIPrompt.execute(app, cmds, fig);
           it.ok = '✓ 已执行 ' + cmds.length + ' 条指令，新建 ' + r.created.length + ' 个对象。（Ctrl+Z 可撤销）';
           const sel = r.created.filter((id) => { const o = app.S.map.get(id); return o && (o.type === 'point' || o.type === 'plane' || o.type === 'sphere'); });
           if (sel.length) app.select(sel);
         } catch (e) { it.err = e.message; return it; }
       }
       if (ctls.length) {
-        const r = SG.Controls.addAI(app, ctls);
+        const r = SG.Controls.addAI(app, ctls, fig);
         if (r) it.ctlOk = '✓ 已添加 ' + r.n + ' 个控件到"控制"分区' + (r.pins ? '，其中 ' + r.pins + ' 个已显示在画布左上角' : '') + '。';
       }
       return it;

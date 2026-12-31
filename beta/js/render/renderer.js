@@ -197,6 +197,20 @@
         for (const f of g.faces) addOcc(f, o.id);
       }
     }
+    // 曲面：三角形作遮挡物，按屏幕网格分桶以便快速查找
+    const surf = new Map(), CELL = 48, buckets = new Map();
+    let stamp = 0;
+    for (const o of vis) {
+      if (o.type !== 'surface') continue;
+      const v = o.v, Q = v.P.map(P2);
+      surf.set(o.id, { Q, sil: SG.Shapes.silhouette(v, F) });
+      for (const [a, b, c] of v.T) {
+        const n = V.cross(V.sub(v.P[b], v.P[a]), V.sub(v.P[c], v.P[a])), nF = V.dot(n, F);
+        if (Math.abs(nF) < 1e-9 * V.len(n)) continue;
+        const poly2 = [Q[a], Q[b], Q[c]], bb = bboxOf(poly2), oc = { n, d: V.dot(n, v.P[a]), nF, poly2, bb, owner: o.id, fig: S.figOf(o.id), others: !!o.style.occlude, tol: v.size * 0.004 + EPS, self: v.size * 0.045, mark: 0 };
+        for (let x = Math.floor(bb[0] / CELL); x <= Math.floor(bb[2] / CELL); x++) for (let y = Math.floor(bb[1] / CELL); y <= Math.floor(bb[3] / CELL); y++) { const k = x + ',' + y; let l = buckets.get(k); if (!l) buckets.set(k, (l = [])); l.push(oc); }
+      }
+    }
     const occSpheres = vis.filter((o) => o.type === 'sphere' && o.style.occlude);
 
     function hiddenIntervals(A, B, it) {
@@ -217,6 +231,24 @@
             if (Math.abs(dl_) < 1e-15) { if (la <= EPS) continue; }
             else { const tc = (EPS - la) / dl_; if (dl_ > 0) a = Math.max(a, tc); else b = Math.min(b, tc); }
             if (b - a > 1e-7) out.push([a, b]);
+          }
+        }
+      }
+      if (buckets.size && it.occl !== false) {
+        const id = ++stamp;
+        for (let x = Math.floor(bx0 / CELL); x <= Math.floor(bx1 / CELL); x++) for (let y = Math.floor(by0 / CELL); y <= Math.floor(by1 / CELL); y++) for (const oc of buckets.get(x + ',' + y) || []) {
+          if (oc.mark === id) continue;
+          oc.mark = id;
+          const own = it.surf === oc.owner;
+          if ((!own && (!oc.others || it.ignore === oc.owner)) || (mf && fig && oc.fig !== fig)) continue;
+          if (oc.bb[0] > bx1 || oc.bb[2] < bx0 || oc.bb[1] > by1 || oc.bb[3] < by0) continue;
+          const la = (oc.d - V.dot(oc.n, A)) / oc.nF, lb = (oc.d - V.dot(oc.n, B)) / oc.nF, tol = own ? oc.self : oc.tol;
+          if (la <= tol && lb <= tol) continue;
+          for (const [t0, t1] of segInPoly2(sA, sB, oc.poly2)) {
+            let a = t0, b = t1;
+            const k = lb - la;
+            if (Math.abs(k) < 1e-15) { if (la <= tol) continue; } else { const tc = (tol - la) / k; if (k > 0) a = Math.max(a, tc); else b = Math.min(b, tc); }
+            if (b - a > 1e-7) out.push([Math.max(0, a - 1e-5), Math.min(1, b + 1e-5)]);
           }
         }
       }
@@ -260,6 +292,20 @@
       return mergeIntervals(out);
     }
 
+    /** 曲面自身的线：去掉因网格误差产生的零碎虚实变化 */
+    function tidyRuns(runs) {
+      const len = (r) => r.pts.reduce((s, p, i) => (i ? s + Math.hypot(p[0] - r.pts[i - 1][0], p[1] - r.pts[i - 1][1]) : 0), 0);
+      for (let i = 0; i < runs.length && runs.length > 1; i++) {
+        if (len(runs[i]) >= 7) continue;
+        const j = i ? i - 1 : 1, a = runs[Math.min(i, j)], b = runs[Math.max(i, j)];
+        const m = { vis: runs[j].vis, pts: a.pts.concat(b.pts.slice(1)) };
+        runs.splice(Math.min(i, j), 2, m);
+        const n = Math.min(i, j), nx = runs[n + 1];
+        if (nx && nx.vis === m.vis) runs.splice(n, 2, { vis: m.vis, pts: m.pts.concat(nx.pts.slice(1)) });
+        i = Math.max(-1, n - 2);
+      }
+    }
+
     /** 把三维折线按可见性拆分并加入显示列表 */
     function addPolyline(pts3, it) {
       if (pts3.length < 2) return;
@@ -286,6 +332,7 @@
         }
         if (t < 1 - 1e-9) emit(at(t), p2[i + 1], true);
       }
+      if (it.surf) tidyRuns(runs);
       const color = it.color || '#1a1a1a';
       const width = (it.width || 1.5) * lw;
       for (const r of runs) {
@@ -395,6 +442,21 @@
       }
     }
 
+    // ---------------------------------------------- 曲面、曲线围成的区域
+    for (const o of vis) {
+      const h = !exp && hl.get(o.id), k = dim(o.id) ? DIM : 1;
+      if (o.type === 'curve' && o.v.region) dl.fills.push({ k: 'poly', pts: o.v.region.map(P2), fill: h ? HL[h] : o.style.fillColor, alpha: (h ? 0.3 : o.style.fillOpacity) * k, z: cam.depth(o.v.region[0]) });
+      if (o.type !== 'surface') continue;
+      const { Q, sil } = surf.get(o.id), v = o.v, st = styleOf(o, o.style), it = { color: st.color, width: st.width, mode: o.style.dash || 'auto', id: o.id, surf: o.id };
+      if (o.style.mode !== 'outline') dl.fills.push({ k: 'mesh', pts: Q, tris: v.T, fill: h ? HL[h] : o.style.fillColor, alpha: (h ? 0.3 : o.style.fillOpacity) * k, z: cam.depth(v.cen) });
+      if (o.style.mode === 'wire') for (const l of v.iso) addPolyline(l, Object.assign({}, it, { width: 0.8, color: h ? HL[h] : '#5a6b80', hit: false }));
+      for (const l of v.E) addPolyline(l, Object.assign({}, it));
+      for (const l of sil) addPolyline(l, Object.assign({}, it));
+      const b = bboxOf(Q);
+      dl.hits.spheres.push({ id: o.id, cx: (b[0] + b[2]) / 2, cy: (b[1] + b[3]) / 2, r: Math.hypot(b[2] - b[0], b[3] - b[1]) / 2, tris: v.T, Q });
+      if (o.style.label && o.name) { const c = P2(v.cen); dl.labels.push({ k: 'text', x: c[0], y: c[1], parts: parseText(o.name), size: (view.fontSize || 17) - 2, color: st.color, italic: true, align: 'center', id: o.id }); }
+    }
+
     // ---------------------------------------------- 球
     for (const o of vis) {
       if (o.type !== 'sphere') continue;
@@ -474,6 +536,14 @@
           addPolyline(circlePts(C.c, C.u, C.v, C.r, n, a0, a1), it);
         }
       } else addPolyline(circlePts(C.c, C.u, C.v, C.r, 120), it);
+    }
+
+    // ---------------------------------------------- 曲线
+    for (const o of vis) {
+      if (o.type !== 'curve') continue;
+      const st = styleOf(o, o.style);
+      for (const r of o.v.runs) addPolyline(r, { color: st.color, width: st.width, mode: o.style.dash || 'auto', id: o.id });
+      if (o.style.label && o.name) { const c = P2(o.v.at(0.5)); dl.labels.push({ k: 'text', x: c[0] + 8, y: c[1] - 10, parts: parseText(o.name), size: (view.fontSize || 17) - 2, color: st.color, italic: true, align: 'left', id: o.id }); }
     }
 
     // ---------------------------------------------- 轨迹

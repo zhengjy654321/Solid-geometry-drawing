@@ -544,3 +544,7 @@ body.board #topbar :is(.brand, .spacer, [data-act=board], [data-act=togglePanel]
 body.board #topbar .group:not(:has(> :not([data-act=undo]):not([data-act=redo]))) { display: none; }
 @media (max-width: 1000px) { body.board.side-hidden #boardrail { top: 132px; } body.board.board-menu #topbar { top: 90px; } }
 @media (max-width: 700px) { body.board.side-hidden #aibox { right: 46px; } }
+/* AI 面板：正在问哪个图形 */
+.ai-figs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; font-size: 12px; } .ai-figs .lb { color: var(--muted); } .ai-figs .one { font-weight: 600; }
+.ai-figs button { border: 1px solid #d5dde7; background: #fff; border-radius: 999px; padding: 3px 9px; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ai-figs button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.ai-input .row { flex-wrap: wrap; } .ai-input .row .grow { order: 5; flex: 1 0 100%; } .ai-input .row .btn.primary { margin-left: auto; }

@@ -90,7 +90,7 @@ const shots = process.argv[2];
   await page.click('#topbar button[data-act="settings"]'); assert.ok(await page.isVisible('.tp-det')); await page.keyboard.press('Escape');
 
   step('每个工具都走一遍：每一步都能选、能退回，走完有结果');
-  const P1 = { point: ['P("A")', 'P("B")', 'P("C")', 'P("D1")'], line: ['V.lerp(P("A"),P("B"),0.4)', 'V.lerp(P("B"),P("B1"),0.4)'], lcs: ['V.lerp(P("A"),P("B"),0.4)', 'V.lerp(P("B"),P("B1"),0.4)'], pl: ['V.lerp(P("C"),P("C1"),0.6)'], plane: ['V.lerp(V.mid(P("A"),P("B1")),P("B1"),0.2)', 'V.lerp(V.mid(P("A1"),P("C1")),P("C1"),0.2)'], polygon: ['V.lerp(V.mid(P("A1"),P("C1")),P("C1"),0.2)'], solid: ['V.lerp(V.mid(P("A"),P("B1")),P("B1"),0.2)'] };
+  const P1 = { point: ['P("A")', 'P("B")', 'P("C")', 'P("D1")'], line: ['V.lerp(P("A"),P("B"),0.4)', 'V.lerp(P("B"),P("B1"),0.4)'], lcs: ['V.lerp(P("A"),P("B"),0.4)', 'V.lerp(P("B"),P("B1"),0.4)'], pl: ['V.lerp(P("C"),P("C1"),0.6)'], plane: ['V.lerp(V.mid(P("A"),P("B1")),P("B1"),0.2)', 'V.lerp(V.mid(P("A1"),P("C1")),P("C1"),0.2)'], polygon: ['V.lerp(V.mid(P("A1"),P("C1")),P("C1"),0.2)'], solid: ['V.lerp(V.mid(P("A"),P("B1")),P("B1"),0.2)'], loop: ['V.lerp(V.mid(P("A1"),P("C1")),P("C1"),0.2)'], cuttable: ['V.lerp(V.mid(P("A1"),P("C1")),P("C1"),0.2)'], curve: ['[4,1.4,0]'] };
   const ids = await ev(() => SG.ToolPrefs.groups().flatMap((g) => g.ids).filter((id) => { const t = SG.Tools.byId[id]; return id !== 'lassoSel' && !t.click && !t.variadic; }));
   const bad = [];
   for (const id of ids) {
@@ -98,6 +98,8 @@ const shots = process.argv[2];
     await fresh();
     const need = await ev((id) => SG.Tools.byId[id].inputs.map((i) => i.type), id);
     if (need.includes('sphere') || need.includes('circle')) await ev((c) => { SG.AIPrompt.execute(SG.app, c ? [{ op: 'circle', center: 'B', radius: 0.7, plane: 'ABCD' }] : [{ op: 'sphere', center: 'B', radius: 1.2 }]); }, need.includes('circle'));
+    if (need.includes('curve')) await ev(() => { SG.AIPrompt.execute(SG.app, [{ op: 'curve', x: '4', y: '3t', z: '0', t: [0, 1] }]); });
+    if (id === 'cutKeep') await ev(() => { SG.AIPrompt.execute(SG.app, [{ op: 'midpoint', name: 'M', a: 'A', b: 'B' }]); });
     await wait(80);
     const before = (await st()).n, use = {}, u0 = await ev(() => SG.app.undoStack.length);
     await tool(id);
@@ -107,6 +109,10 @@ const shots = process.argv[2];
         const k = use[need[i]] || 0; let e = P1[need[i]][k % P1[need[i]].length];
         if (need[i] === 'line' && need[0] === 'point' && i > 0) e = 'V.lerp(P("C"),P("C1"),0.6)';
         if (need[i] === 'point' && need[0] === 'polygon') e = 'P("B")';
+        if (id === 'cutKeep' && i === 1) { await at('P("A")'); await at('P("C")'); e = 'P("B1")'; }
+        if (id === 'revolveT' && i === 1) e = 'V.lerp(P("A1"),P("B1"),0.4)';
+        if ((id === 'ruledCone' || id === 'ruledCyl') && i > 0) e = i === 1 ? 'P("A")' : 'P("B")';
+        if (id === 'arcT' && i > 0) e = i === 1 ? 'P("B")' : 'P("D")';
         if (id === 'intersectLP' && i === 1) e = 'V.lerp(V.mid(P("B"),P("C1")),P("C1"),0.2)';
         await at(e);
       };

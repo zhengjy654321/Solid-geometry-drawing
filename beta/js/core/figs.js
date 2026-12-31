@@ -18,11 +18,12 @@
       case 'tpl': if (!def.frame) def.frame = SG.Solids.frameDefault(); def.frame.o = V.add(def.frame.o, d); return true;
       case 'planeAxis': def.t = V.add(def.t || [0, 0, 0], d); return true;
       case 'text': if (def.at || def.line) return false; def.pos = V.add(def.pos || [0, 0, 0], d); return true;
+      case 'curveF': case 'surfF': if (def.origin) return false; def.o = V.add(def.o || [0, 0, 0], d); return true;
       case 'folded': return moveDef(def.inner, d);
       default: return false;
     }
   }
-  const isRoot = (def) => def.kind === 'folded' ? isRoot(def.inner) : def.kind === 'free' || def.kind === 'tpl' || def.kind === 'planeAxis' || (def.kind === 'text' && !def.at && !def.line);
+  const isRoot = (def) => def.kind === 'folded' ? isRoot(def.inner) : def.kind === 'free' || def.kind === 'tpl' || def.kind === 'planeAxis' || ((def.kind === 'curveF' || def.kind === 'surfF') && !def.origin) || (def.kind === 'text' && !def.at && !def.line);
 
   const P = SG.Scene.prototype;
   /** 对象属于哪个图形（没有分图形时为 null） */
@@ -111,7 +112,9 @@
       const f = this.list.find((g) => { const b = this.box(g.id); return b && x > b[0] - 6 && x < b[2] + 6 && y > b[1] - 6 && y < b[3] + 6; });
       return f && f.id;
     }
-    name(fid) { const o = this.objects(fid); const s = o.find((x) => x.type === 'solid') || o.find((x) => x.type === 'polygon'); return s ? this.S.displayName(s) : '图形'; }
+    name(fid) { return this.nameOf(this.objects(fid)); }
+    /** 用最有代表性的对象给图形起个称呼 */
+    nameOf(o) { o = o.filter((x) => !x.hidden); const s = ['solid', 'surface', 'sphere', 'polygon', 'curve', 'circle'].map((t) => o.find((x) => x.type === t)).find(Boolean); return s ? this.S.displayName(s) : '图形'; }
     /** 把现有内容登记为第一个图形 */
     ensure() {
       const S = this.S;
@@ -198,8 +201,8 @@
      * 在当前图形自身的坐标里执行 fn（平移归零，其他图形挪到远处，按名称只找这个图形）。
      * fn 抛出错误时不复原，由调用者用快照恢复。
      */
-    local(fn) {
-      const S = this.S, f = this.cur();
+    local(fn, fid) {
+      const S = this.S, f = S.fig(fid) || this.cur();
       if (!f) return fn();
       this.settle();
       const back = S.figs.map((g) => [g, g.T.slice()]);

@@ -28,6 +28,11 @@
   }
 
   // ------------------------------------------------------------ Canvas
+  function ccw(it) {
+    const Q = it.pts, out = [];
+    for (const [i, j, k] of it.tris) { const a = Q[i], b = Q[j], c = Q[k], s = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); if (Math.abs(s) > 1e-9) out.push(s > 0 ? [a, b, c] : [a, c, b]); }
+    return out;
+  }
   function drawItem(ctx, it, hits) {
     switch (it.k) {
       case 'path': {
@@ -52,6 +57,16 @@
         it.pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
         ctx.closePath();
         ctx.fill();
+        ctx.restore();
+        break;
+      }
+      case 'mesh': { // 曲面填充：全部三角形按同一绕向放进一条路径，重叠处不会变深
+        ctx.save();
+        ctx.globalAlpha = it.alpha == null ? 1 : it.alpha;
+        ctx.fillStyle = it.fill;
+        ctx.beginPath();
+        for (const [a, b, c] of ccw(it)) { ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.closePath(); }
+        ctx.fill('nonzero');
         ctx.restore();
         break;
       }
@@ -149,6 +164,8 @@
           out.push(`<polyline points="${ptsAttr(it.pts)}" fill="none" stroke="${it.color}" stroke-width="${f2(it.width)}" stroke-linecap="round" stroke-linejoin="round"${it.dash ? ` stroke-dasharray="${it.dash.map(f2).join(' ')}"` : ''}${a < 1 ? ` stroke-opacity="${a}"` : ''}/>`);
         } else if (it.k === 'poly') {
           out.push(`<polygon points="${ptsAttr(it.pts)}" fill="${it.fill}" fill-opacity="${a}" stroke="none"/>`);
+        } else if (it.k === 'mesh') {
+          out.push(`<path d="${ccw(it).map((t) => 'M' + t.map((p) => f2(p[0]) + ' ' + f2(p[1])).join('L') + 'Z').join('')}" fill="${it.fill}" fill-opacity="${a}" fill-rule="nonzero" stroke="none"/>`);
         } else if (it.k === 'sphere') {
           const id = 'sg' + gid++;
           defs.push(`<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${f2(it.cx)}" cy="${f2(it.cy)}" r="${f2(it.r * 1.02)}" fx="${f2(it.cx - it.r * 0.38)}" fy="${f2(it.cy - it.r * 0.42)}">` +

@@ -81,6 +81,7 @@
         for (const it of dl[layer] || []) {
           const line = layer === 'bg' ? 'grid' : 'line';
           if (it.k === 'path') it.color = this.map(it.color, line);
+          else if (it.k === 'mesh') it.fill = this.map(it.fill, 'fill');
           else if (it.k === 'poly') it.fill = this.map(it.fill, layer === 'bg' ? 'line' : 'fill');
           else if (it.k === 'sphere') it.color = this.map(it.color, 'fill');
           else if (it.k === 'dot') { it.fill = this.map(it.fill, 'line'); it.stroke = this.map(it.stroke, 'line'); }

@@ -22,6 +22,13 @@
     else p = '平面 ' + refName(S, ref);
     return '过 ' + center + ' 且平行于' + p + '的平面';
   }
+  function frameDesc(S, d) {
+    const a = [];
+    if (d.vars) a.push(Object.entries(d.vars).map(([k, v]) => k + ' = ' + Exact.fmtNum(v)).join('，'));
+    if (d.origin) a.push('以 ' + refName(S, d.origin) + ' 为原点');
+    if (d.axis) a.push('以 ' + refName(S, d.axis) + ' 方向为 z 轴');
+    return a.length ? '（' + a.join('；') + '）' : '';
+  }
   function describeDef(S, def) {
     const n = (r) => refName(S, r);
     switch (def.kind) {
@@ -66,6 +73,14 @@
       case 'extrude': return { prism: '棱柱', pyramid: '棱锥', frustum: '棱台' }[def.mode] + '（由底面 ' + n(def.base) + ' 生成）';
       case 'hull': return '凸多面体';
       case 'fold': return '沿 ' + n([def.a, def.b]) + ' 翻折 ' + def.angle + '°';
+      case 'curveF': return 'x = ' + def.x + '，y = ' + def.y + '，z = ' + def.z + '，t∈[' + def.t0 + ', ' + def.t1 + ']' + frameDesc(S, def);
+      case 'surfF': return 'x = ' + def.x + '，y = ' + def.y + '，z = ' + def.z + '，u∈[' + def.u + ']，v∈[' + def.v + ']' + frameDesc(S, def);
+      case 'arc': return '圆心 ' + n(def.c) + '，从 ' + n(def.a) + ' 到 ' + n(def.b) + ' 方向' + (def.fill === 'sector' ? '的扇形' : def.fill ? '的弓形' : '的圆弧');
+      case 'onCurve': return n(def.curve) + ' 上的点，t = ' + Exact.fmtNum(def.t, 3);
+      case 'revolve': return (def.pts ? n(def.pts) : n(def.curve)) + ' 绕 ' + n([def.a, def.b]) + ' 旋转 ' + def.ang + '°';
+      case 'ruled': return def.pt ? n(def.from) + ' 上各点连到 ' + n(def.pt) : def.vec ? n(def.from) + ' 沿 ' + n(def.vec) + ' 平移' : n(def.from) + ' 与 ' + n(def.curve) + ' 对应点相连';
+      case 'cut': return n(def.src) + ' 被 ' + n(def.plane) + ' 切开后的一侧';
+      case 'polyh': return '多面体';
       case 'trace': return n(def.p) + ' 的轨迹';
       case 'curvedSection': return n(def.solid) + ' 的截面';
       default: return '';
@@ -189,7 +204,7 @@
   /** 单个对象的全部属性（多选时也用于逐个列出） */
   function renderSingle(app, pane, o) {
     const S = app.S;
-    const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '多边形 / 面', plane: '平面', circle: '圆', sphere: '球', solid: '立体', fold: '翻折', measure: '度量', trace: '轨迹', mark: '标注' }[o.type];
+    const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '多边形 / 面', plane: '平面', circle: '圆', curve: '曲线', surface: '曲面', sphere: '球', solid: '立体', fold: '翻折', measure: '度量', trace: '轨迹', mark: '标注' }[o.type];
     // 名称
     const nameInp = h('input', { type: 'text', value: o.name || '', placeholder: S.displayName(o) });
     nameInp.addEventListener('change', () => {
@@ -205,7 +220,7 @@
     const S_ = (label, fn) => app.change(label, fn);
     const styleSec = [];
     const st = o.style;
-    if (['point', 'plane', 'segment', 'line', 'ray', 'circle', 'sphere'].includes(o.type)) {
+    if (['point', 'plane', 'segment', 'line', 'ray', 'circle', 'sphere', 'curve', 'surface'].includes(o.type)) {
       styleSec.push(check('显示标签', st.label, (v) => S_('标签', () => { st.label = v; })));
     }
     styleSec.push(check('隐藏', o.hidden, (v) => S_('隐藏', () => { o.hidden = v; })));
@@ -258,6 +273,23 @@
         pane.appendChild(field('线型', h('select', { onchange: (e) => S_('线型', () => { st.dash = e.target.value; }) },
           [['auto', '自动'], ['solid', '实线'], ['dashed', '虚线']].map(([v, l]) => h('option', { value: v, selected: (st.dash || 'auto') === v }, l)))));
         pane.appendChild(h('div', { class: 'btnrow' }, h('button', { onclick: () => S_('圆心', () => app.C.addPoint({ kind: 'circleCenter', circle: o.id }, { name: S.freshName('O1') })) }, '标出圆心')));
+        break;
+      }
+      case 'curve': case 'surface': {
+        for (const p of S.params(o)) pane.appendChild(paramControl(app, o, p));
+        const sf = o.type === 'surface';
+        if (sf) pane.appendChild(field('显示方式', h('select', { onchange: (e) => S_('显示方式', () => { st.mode = e.target.value; }) }, [['shaded', '填充 + 轮廓'], ['wire', '填充 + 网格线'], ['outline', '只画轮廓']].map(([v, l]) => h('option', { value: v, selected: st.mode === v }, l)))));
+        pane.appendChild(field('线型', h('select', { onchange: (e) => S_('线型', () => { st.dash = e.target.value; }) }, [['auto', '自动'], ['solid', '实线'], ['dashed', '虚线']].map(([v, l]) => h('option', { value: v, selected: (st.dash || 'auto') === v }, l)))));
+        pane.appendChild(field('线宽', h('input', { type: 'range', min: 0.5, max: 4, step: 0.1, value: st.width, onchange: (e) => S_('线宽', () => { st.width = +e.target.value; }) })));
+        pane.appendChild(field('线条颜色', swatches(app, st.color, (c) => S_('颜色', () => { st.color = c; }))));
+        if (sf || (o.v && o.v.region)) {
+          pane.appendChild(field('填充色', h('div', { class: 'swatches' }, SG.Style.FILLS.map((c) => h('span', { style: { background: c, outline: c === st.fillColor ? '2px solid #1f6fd1' : '' }, onclick: () => S_('颜色', () => { st.fillColor = c; }) })))));
+          pane.appendChild(field('不透明度', h('input', { type: 'range', min: 0, max: 1, step: 0.02, value: st.fillOpacity, onchange: (e) => S_('不透明度', () => { st.fillOpacity = +e.target.value; }) })));
+        }
+        if (sf) pane.appendChild(h('div', null, check('遮挡后面的线', st.occlude, (v) => S_('遮挡', () => { st.occlude = v; }))));
+        if (o.def.kind === 'cut') pane.appendChild(h('div', { class: 'btnrow' },
+          h('button', { onclick: () => S_('换一侧', () => { o.def.side = -o.def.side; }) }, '换成另一侧'),
+          h('button', { onclick: () => S_('封口', () => { o.def.cap = o.def.cap === false; }) }, o.def.cap === false ? '封上切面' : '去掉切面')));
         break;
       }
       case 'sphere': sphereProps(app, pane, o); break;
@@ -532,9 +564,9 @@
     const same = (arr) => arr.length && arr.every((v) => v === arr[0]);
     pane.appendChild(sec('已选择 ' + sel.length + ' 个对象　·　共同属性（同时修改全部）'));
     // 颜色
-    const colOf = (o) => (o.type === 'polygon' || o.type === 'plane' ? o.style.fillColor : o.style.color);
+    const colOf = (o) => (o.type === 'polygon' || o.type === 'plane' || o.type === 'surface' ? o.style.fillColor : o.style.color);
     const cols = sel.map(colOf);
-    pane.appendChild(field('颜色' + (same(cols) ? '' : '（多种）'), swatches(app, same(cols) ? cols[0] : null, (c) => S_('颜色', () => { for (const o of sel) { if (o.type === 'polygon') { o.style.fillColor = c; o.style.fill = true; } else if (o.type === 'plane') o.style.fillColor = c; else o.style.color = c; } }))));
+    pane.appendChild(field('颜色' + (same(cols) ? '' : '（多种）'), swatches(app, same(cols) ? cols[0] : null, (c) => S_('颜色', () => { for (const o of sel) { if (o.type === 'polygon') { o.style.fillColor = c; o.style.fill = true; } else if (o.type === 'plane' || o.type === 'surface') o.style.fillColor = c; else o.style.color = c; } }))));
     // 线型、线宽（仅线）
     const lines = sel.filter((o) => SG.LINE_TYPES.has(o.type));
     if (lines.length) {
@@ -577,6 +609,7 @@
     ['面', (o) => o.type === 'polygon' || o.type === 'plane'],
     ['立体', (o) => o.type === 'solid'],
     ['球与圆', (o) => o.type === 'sphere' || o.type === 'circle'],
+    ['曲线与曲面', (o) => o.type === 'curve' || o.type === 'surface'],
     ['其他', (o) => ['fold', 'trace', 'mark'].includes(o.type)],
   ];
   function renderObjects(app) {

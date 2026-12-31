@@ -276,6 +276,8 @@
         if (!o.v || o.hidden) continue;
         if (o.type === 'point') add(o.v);
         if (o.type === 'sphere') add(o.v.c, o.v.r);
+        if (o.type === 'curve') for (const r of o.v.runs) r.forEach((p, i) => { if (i % 4 === 0 || i === r.length - 1) add(p); });
+        if (o.type === 'surface') o.v.P.forEach((p, i) => { if (i % 3 === 0) add(p); });
         if (o.type === 'solid' && o.v.curved) { const c = o.v.curved; add(c.c0, c.r1); add(c.c1, Math.max(c.r2, 0.01)); }
         if (o.type === 'plane') for (const p of SG.Renderer.planeCorners(o.v, o.style.size)) add(p);
       }

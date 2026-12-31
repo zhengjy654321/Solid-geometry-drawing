@@ -56,6 +56,17 @@
       return { url: cv.toDataURL('image/png'), map: (p) => [Math.round((p[0] - b[0] + m) * k), Math.round((p[1] - b[1] + m) * k)] };
     }
     union(list) { return SG.Ink.unionAll(list.map((s) => this.ink.box(s))); }
+    /** 当前画面（图形 + 全部字迹）的截图，白底原色，点名全部标出 */
+    viewImage() {
+      const ink = this.ink, app = this.app, st = app.canvas, pts = app.S.objects.filter((o) => o.type === 'point' && !o.hidden && o.v), old = pts.map((o) => o.style.label);
+      ink.settle();
+      ink.raw = true;
+      try {
+        pts.forEach((o) => { o.style.label = true; });
+        const dl = app.buildDL(true, {});
+        return this.shot([0, 0, st.clientWidth, st.clientHeight], 1600, (ctx) => { SG.Backend.draw(ctx, dl); ink.strokes.forEach((s) => ink.stroke(ctx, s)); }).url;
+      } finally { ink.raw = false; pts.forEach((o, i) => { o.style.label = old[i]; }); }
+    }
     images(list) {
       this.ink.raw = true; // 发给 AI 的图片总是白底、原色
       try { return this.images0(list); } finally { this.ink.raw = false; }
@@ -224,7 +235,10 @@
     /** 新图放到字迹旁的空位；放不下时整页缩小一点（字迹和其他图形留在原处） */
     placeBeside(fig, ids) {
       const app = this.app, ink = this.ink, cam = app.cam, S = app.S;
-      const rect = this.freeRect(ids, fig.id);
+      // 没有空地时，把原有的图形缩小一些（各自留在原处）来腾地方
+      let rect = null;
+      for (let n = 0; n < 6 && !(rect = this.freeRect(ids, fig.id, true)); n++) ink.keepScreen(() => { cam.scale *= 0.8; });
+      rect = rect || this.freeRect(ids, fig.id);
       const b = app.figs.box(fig.id), c = cam.project(SG.V.add(fig.c, fig.T)), k = cam.scale;
       const w = Math.max(b[2] - b[0], 1) / k, hh = Math.max(b[3] - b[1], 1) / k;
       const off = [((b[0] + b[2]) / 2 - c[0]) / k, ((b[1] + b[3]) / 2 - c[1]) / k];
@@ -236,7 +250,7 @@
     }
 
     /** 画布上避开字迹和各种面板的最大空白区域（优先放在字迹左边） */
-    freeRect(ids, skipFig) {
+    freeRect(ids, skipFig, strict) {
       const ink = this.ink, st = this.app.canvas.parentElement, W = st.clientWidth, H = st.clientHeight;
       let x1 = W - (this.app.board && this.app.board.on ? 50 : 10), y0 = 52, y1 = H - 50;
       const sr = st.getBoundingClientRect(), on = (e) => e && e.offsetWidth && !e.classList.contains('hidden');
@@ -262,6 +276,7 @@
         if (sc <= bs || obs.some((o) => o.b[0] < xs[j] && o.b[2] > xs[i] && o.b[1] < ys[l] && o.b[3] > ys[k])) continue;
         bs = sc; best = { x: xs[i], y: ys[k], w, h: hh };
       }
+      if (strict && (!best || Math.min(best.w, best.h) < Math.min(240, W * 0.4))) return null;
       if (!best || Math.min(best.w, best.h) < 90) { UI.toast('画布上空地不多了，新图可能会和字迹重叠，可以把字迹擦掉或移开'); return { x: 10, y: y0, w: x1 - 10, h: y1 - y0 }; }
       // 空位很大时只用靠近字迹的一块
       const o = own.length ? SG.Ink.unionAll(own.map((x) => x.b)) : null, w = Math.min(best.w, 480), hh = Math.min(best.h, 420);

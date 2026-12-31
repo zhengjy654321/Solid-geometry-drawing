@@ -101,11 +101,12 @@
       let br = Infinity;
       for (const s of dl.hits.spheres) {
         const d = Math.hypot(s.cx - x, s.cy - y);
-        if (ok(s.id) && d < s.r && s.r < br) { br = s.r; out.sphere = s.id; }
+        if (ok(s.id) && d < s.r && s.r < br && (!s.tris || this.onMesh(s, x, y))) { br = s.r; out.sphere = s.id; }
       }
       return out;
     }
 
+    onMesh(s, x, y) { return s.tris.some(([a, b, c]) => G.pointInPoly2([x, y], [s.Q[a], s.Q[b], s.Q[c]])); }
     pickable(id) { return !!id && !SG.isNoPick(this.S, id) && !this.S.isPinned(id); }
 
     /**
@@ -136,14 +137,14 @@
       const fs = dl.hits.faces.filter((f) => G.pointInPoly2([x, y], f.poly)).map((f) => ({ f, o: S.map.get(f.id) })).filter((r) => r.o && r.o.v);
       fs.sort((a, b) => (coplanar(a.o, b.o) ? area(b.o) - area(a.o) : b.f.z - a.f.z));
       fs.forEach((r) => add(r.f.id, 'face'));
-      dl.hits.spheres.filter((s) => Math.hypot(s.cx - x, s.cy - y) < s.r).sort((a, b) => a.r - b.r).forEach((s) => add(s.id, 'sphere'));
+      dl.hits.spheres.filter((s) => Math.hypot(s.cx - x, s.cy - y) < s.r && (!s.tris || this.onMesh(s, x, y))).sort((a, b) => a.r - b.r).forEach((s) => add(s.id, 'sphere'));
       return out;
     }
     /** 简短的对象说明，例如"面 EFGH（立方体 ABCD-EFGH）" */
     shortName(id) {
       const S = this.S, o = S.map.get(id);
       if (!o) return '';
-      const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '面', plane: '平面', circle: '圆', sphere: '球', solid: '立体', trace: '轨迹', mark: '标注', measure: '度量' }[o.type] || '';
+      const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '面', plane: '平面', circle: '圆', curve: '曲线', surface: '曲面', sphere: '球', solid: '立体', trace: '轨迹', mark: '标注', measure: '度量' }[o.type] || '';
       const pid = o.parent || (o.def && o.def.kind === 'solidVertex' ? o.def.solid : null);
       const par = pid && S.map.get(pid);
       return (typeName + ' ' + S.displayName(o)).trim() + (par ? '（' + S.displayName(par) + '）' : '');
@@ -209,6 +210,10 @@
           return { kind: 'onCircle', circle: o.id, ang, pos: V.add(C.c, V.add(V.scale(C.u, C.r * Math.cos(ang * SG.D2R)), V.scale(C.v, C.r * Math.sin(ang * SG.D2R)))), text: '在圆上' };
         }
       }
+      if (o.type === 'curve') {
+        const t = this.curveT(o, x, y);
+        return { kind: 'onCurve', curve: o.id, t, pos: o.v.at(t), text: '在' + (o.name || '曲线') + '上' };
+      }
       if (o.type === 'polygon' || o.type === 'plane') {
         const pl = o.type === 'polygon' ? o.v.plane : o.v;
         const q = cam.rayPlane(x, y, pl);
@@ -230,9 +235,17 @@
       }
       return null;
     }
+    /** 曲线上离光标最近处的参数 t（0~1） */
+    curveT(o, x, y) {
+      const d = (t) => { const p = this.cam.project(o.v.at(t)); return Math.hypot(p[0] - x, p[1] - y); };
+      let b = 0, bd = Infinity;
+      for (let i = 0; i <= 200; i++) { const e = d(i / 200); if (e < bd) { bd = e; b = i / 200; } }
+      for (let h = 1 / 400; h > 1e-6; h /= 2) for (const t of [b - h, b + h]) if (t >= 0 && t <= 1 && d(t) < bd) { bd = d(t); b = t; }
+      return b;
+    }
     /** 光标处所有可以放点的位置（外层在前），用于"下一层"切换 */
     snapsAt(x, y, first) {
-      const key = (sn) => sn.kind + ':' + (sn.ref || sn.circle || sn.sphere || (sn.a ? sn.a + '-' + sn.b : '') || sn.id || '');
+      const key = (sn) => sn.kind + ':' + (sn.ref || sn.circle || sn.sphere || sn.curve || (sn.a ? sn.a + '-' + sn.b : '') || sn.id || '');
       const out = first ? [first] : [];
       const seen = new Set(out.map(key));
       for (const c of this.candidates(x, y)) {
@@ -314,6 +327,7 @@
       if (sn.kind === 'onLine') return { def: { kind: 'onLine', a: sn.a, b: sn.b, t: sn.t, mode: sn.mode }, opts: { locked: !!sn.nice } };
       if (sn.kind === 'onCircle') return { def: { kind: 'onCircle', circle: sn.circle, ang: sn.ang }, opts: {} };
       if (sn.kind === 'onSphere') return { def: { kind: 'onSphere', sphere: sn.sphere, th: sn.th, ph: sn.ph }, opts: {} };
+      if (sn.kind === 'onCurve') return { def: { kind: 'onCurve', curve: sn.curve, t: sn.t }, opts: {} };
       if (sn.kind === 'onFace') return { def: onPlane(sn.ref), opts: {} };
       const wk = this.app.work;
       if (wk.kind === 'ref') return { def: onPlane(wk.ref), opts: {} };
@@ -339,7 +353,7 @@
           return null;
         case 'lcs':
           if (Lo && (SG.LINE_TYPES.has(Lo.type) || Lo.type === 'circle' || Lo.type === 'sphere')) return { value: Lo.id };
-          if (Sp) return { value: Sp.id };
+          if (Sp && Sp.type === 'sphere') return { value: Sp.id };
           return null;
         case 'pl':
           if (P) return { value: P.id };
@@ -369,8 +383,21 @@
         }
         case 'sphere':
           if (Lo && Lo.type === 'sphere') return { value: Lo.id };
-          if (Sp) return { value: Sp.id };
+          if (Sp && Sp.type === 'sphere') return { value: Sp.id };
           return null;
+        case 'curve':
+          if (Lo && Lo.type === 'curve') return { value: Lo.id };
+          return null;
+        case 'loop': // 圆、曲线、多边形
+          if (Lo && (Lo.type === 'circle' || Lo.type === 'curve')) return { value: Lo.id };
+          if (Fo && Fo.type === 'polygon') return { value: Fo.id };
+          return null;
+        case 'cuttable': { // 立体、球、曲面
+          const so = this.accept({ type: 'solid' }, hits, x, y, ev);
+          if (so) return so;
+          for (const o of [Lo, Sp]) if (o && (o.type === 'sphere' || o.type === 'surface')) return { value: o.id };
+          return null;
+        }
         case 'circle':
           if (Lo && Lo.type === 'circle') return { value: Lo.id };
           return null;
@@ -576,7 +603,7 @@
 
     inputHint(input) {
       if (input.label) return input.label;
-      return { point: '选择点', line: '选择直线', plane: '选择平面', polygon: '选择多边形', solid: '选择立体', sphere: '选择球', circle: '选择圆' }[input.type] || '';
+      return { point: '选择点', line: '选择直线', plane: '选择平面', polygon: '选择多边形', solid: '选择立体', sphere: '选择球', circle: '选择圆', curve: '选择曲线', loop: '选择圆、曲线或多边形', cuttable: '选择立体、球或曲面' }[input.type] || '';
     }
     typeHint(input) {
       switch (input.type) {
@@ -666,7 +693,7 @@
       if (!o) return '';
       const S = this.S;
       const nm = S.displayName(o);
-      const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '面', plane: '平面', circle: '圆', sphere: '球', solid: '立体', trace: '轨迹', mark: '标注' }[o.type] || '';
+      const typeName = { point: '点', segment: '线段', line: '直线', ray: '射线', polygon: '面', plane: '平面', circle: '圆', curve: '曲线', surface: '曲面', sphere: '球', solid: '立体', trace: '轨迹', mark: '标注' }[o.type] || '';
       let s = typeName + ' ' + nm;
       if (o.type === 'segment' && o.v) s += '，长 ' + SG.Exact.fmtNum(V.dist(o.v.a, o.v.b), 3);
       if (o.type === 'point' && o.v) s += ' (' + S.localPt(o).map((v) => SG.Exact.fmtNum(v, 2)).join(', ') + ')';
@@ -767,6 +794,7 @@
           if (q) { const w = V.sub(q, C.c); def.ang = (Math.atan2(V.dot(w, C.v), V.dot(w, C.u)) * 180) / Math.PI; }
           break;
         }
+        case 'onCurve': def.t = this.curveT(S.map.get(def.curve), x, y); break;
         case 'onSphere': {
           const Sv = S.map.get(def.sphere).v;
           const w = this.sphereDir(x, y, Sv.c, Sv.r);
@@ -1028,6 +1056,8 @@
           if (v.curved) { const c = v.curved, u = V.anyPerp(c.n), w = V.cross(c.n, u); return ring(c.c0, u, w, c.r1).concat(ring(c.c1, u, w, c.r2)); }
           return (o.verts || []).map((id) => this.S.map.get(id)).filter((p) => p && p.v).map((p) => p.v);
         }
+        case 'curve': return v.runs.flat();
+        case 'surface': return v.P;
         case 'measure': return v.at ? [v.at] : [];
         case 'mark': return v.p ? [v.p] : v.o ? [v.o] : [];
         default: return [];
@@ -1036,7 +1066,7 @@
     /** 选中圈内的全部对象：要整个都在圈里才算；固定着的图形单独记下，可以解锁 */
     lassoSelect(poly, add) {
       const S = this.S, app = this.app, o = this.opts.lassoSel || {};
-      const kind = (t) => (t === 'point' ? 'pt' : SG.LINE_TYPES.has(t) || t === 'circle' ? 'ln' : t === 'polygon' || t === 'plane' ? 'fc' : t === 'solid' || t === 'sphere' ? 'sd' : null);
+      const kind = (t) => (t === 'point' ? 'pt' : SG.LINE_TYPES.has(t) || t === 'circle' || t === 'curve' ? 'ln' : t === 'polygon' || t === 'plane' ? 'fc' : t === 'solid' || t === 'sphere' || t === 'surface' ? 'sd' : null);
       const ids = [];
       for (const x of S.objects) {
         if (!x.v || x.err || x.hidden || !this.pickable(x.id)) continue;
@@ -1149,7 +1179,7 @@
       const rc = this.accept(input, empty, x, y, ev);
       if (rc && rc.create) {
         for (const sn of this.snapsAt(x, y)) {
-          const ref = sn.ref || sn.circle || sn.sphere || null;
+          const ref = sn.ref || sn.circle || sn.sphere || sn.curve || null;
           const lineId = sn.kind === 'onLine' ? list.find((c) => c.kind === 'line' && (this.S.map.get(c.id) || {}).def.a === sn.a && this.S.map.get(c.id).def.b === sn.b) : null;
           opts.push({ id: ref || (lineId && lineId.id), label: '新建点：' + (sn.kind === 'onFace' ? '在' + this.shortName(sn.ref) + '上' : sn.text), run: () => this.toolClick(x, y, ev, { hits: empty, sn }) });
         }
