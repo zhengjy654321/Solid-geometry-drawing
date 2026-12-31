@@ -116,8 +116,15 @@
         }
         toolopts.appendChild(h('div', { class: 'opt' }, kids));
       }
+      if (ui.steps.length) toolopts.appendChild(h('div', { class: 'opt' }, h('button', { class: 'back', title: '选错了：退回上一步重新选（退格键，或撤销）', onclick: () => ui.stepBack() }, '↩ 上一步')));
       if (t.variadic) toolopts.appendChild(h('div', { class: 'opt' }, h('button', { onclick: () => ui.finishVariadic() }, '完成 (Enter)')));
       toolopts.appendChild(h('div', { class: 'opt' }, h('button', { onclick: () => ui.setTool('select') }, '退出工具 (Esc)')));
+      if (ui.toolId !== 'inkAnchor') {
+        const once = SG.ToolPrefs.isOnce(app, ui.toolId);
+        toolopts.appendChild(h('div', { class: 'opt' },
+          h('button', { class: 'once' + (once ? ' on' : ''), title: '这个工具用完一次之后：接着用，还是自动退出', onclick: () => SG.ToolPrefs.set(app, [ui.toolId], !once) }, once ? '用完：自动退出' : '用完：接着用'),
+          h('button', { class: 'once-all', title: '批量设置哪些工具用完自动退出', onclick: () => SG.ToolPrefs.open(app) }, '⚙')));
+      }
     }
     const wp = h('div', { class: 'opt wp dropdown' },
       h('span', { style: { color: '#6b7785' } }, '工作面：'),
@@ -252,6 +259,7 @@
   app.on('tool', () => { buildToolbar(); buildToolOpts(); SG.Quick.render(app); });
   app.on('pen', () => { buildToolbar(); SG.Quick.render(app); welcome(); });
   app.on('ink', () => welcome());
+  app.on('picks', () => buildToolOpts());
   app.on('work', () => buildToolOpts());
   app.on('viewmode', () => document.getElementById('btnOblique').classList.toggle('on', app.cam.mode === 'oblique'));
   app.on('measureCreated', (id) => { switchTab('measures'); app.select(id); });
@@ -280,6 +288,8 @@
         <li><b>视角控制器</b>（画布右下角）：单击坐标轴端点 x / y / z 就从该方向看（再点一次看反面）；<b>摇杆往哪推，图形就往哪转</b>（左右 = 绕竖直轴转，上下 = 前后翻）；◀ ▶ ▲ ▼ 每次转 15°，长按连续转；"转到背面"一键转 180°。"高级设置"里可直接输入角度、开关拖动方向锁定。</li>
         <li><b>选择</b>：单击对象；Shift + 单击 多选；双击立体的面选中整个立体。选中后画布下方会出现<b>快捷操作</b>。</li>
         <li><b>拖动动点</b>：蓝色的点是动点（线上的点、面上的点、定长动点……），可直接拖动，也可以用左下角的<b>摇杆</b>控制；自由点按住 Shift 拖动可沿法向上下移动；按住 Alt 不吸附。</li>
+        <li><b>选错了</b>：工具做到一半，点上方"↩ 上一步"（或退格键、撤销）退回重选；同一位置有好几个对象时，点"⇣ 下一层"换一个，或长按 / 右键列出来选。</li>
+        <li><b>工具用完后</b>：默认接着用；点上方的"用完：接着用"可改成用完自动退出，旁边的 ⚙ 可以批量设置（"设置"里也有）。</li>
         <li><b>撤销 / 重做</b>：Ctrl+Z / Ctrl+Y。<b>删除</b>：Delete。<b>标签</b>：L 键一键显示 / 隐藏所有点的名称。</li>
       </ul>
       <h4>画图的一般顺序</h4>

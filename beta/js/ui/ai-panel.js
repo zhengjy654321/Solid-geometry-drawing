@@ -502,6 +502,7 @@
       actRow, h('div', { style: { marginLeft: '96px' } }, actRes),
       advHead, advBody,
       h('h4', { style: { margin: '14px 0 6px' } }, '显示与绘图'),
+      h('details', { class: 'tp-det' }, h('summary', null, '工具用完一次后自动退出（可以逐个或批量设置）'), SG.ToolPrefs.body(app)),
       f('标签字号', fsz), f('线宽倍数', lsc), f('被遮挡的线', hid),
       f('吸附网格', snap, h('span', { class: 'note' }, '步长'), snapStep),
       f('网格间距', gridStep), f('新建点显示标签', labelNew), f('显示顶点圆点', dots));

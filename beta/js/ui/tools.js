@@ -207,7 +207,7 @@
   tool({
     id: 'setViewBase', label: '设为视角基准面', desc: '选择一个面或三个点，之后旋转视角以它为"地面"（绕它的法线左右转、相对它上下翻）',
     inputs: [PL('选择作为视角基准的面（或三个点）')],
-    run: (app, a) => { app.setViewBase(a[0]); setTimeout(() => app.ui.setTool('select')); UI.toast('视角基准面：' + app.viewBaseLabel(), 'ok'); return null; },
+    run: (app, a) => { app.setViewBase(a[0]); UI.toast('视角基准面：' + app.viewBaseLabel(), 'ok'); return null; },
   });
   tool({
     id: 'setWork', label: '设为工作面', desc: '选择一个面或三个点作为工作面，之后新建的点都落在这个面上',
@@ -289,14 +289,15 @@
   tool({
     id: 'text', label: '文字', desc: '单击点（文字跟随该点）、线段（跟随线段中点）或空白处（固定位置）放置文字；文字中可插入随图形变化的变量，如 ∠ABC 的度数',
     inputs: [{ type: 'point', create: true, label: '单击点、线段或空白处放置文字' }],
-    click: (app, ui, x, y) => {
-      const hh = ui.hitAll(x, y);
+    anchors: true,
+    click: (app, ui, x, y, ev, over) => {
+      const hh = (over && over.hits) || ui.hitAll(x, y);
       const lo = hh.line && app.S.map.get(hh.line);
       let anchor;
       if (hh.point) anchor = { at: hh.point };
       else if (lo && SG.LINE_TYPES.has(lo.type)) anchor = { line: lo.id };
       else { const sn = ui.snap(x, y, { altKey: true }); anchor = { pos: sn ? sn.pos : [0, 0, 0] }; }
-      SG.TextUI.createText(app, anchor);
+      return SG.TextUI.createText(app, anchor);
     },
   });
   tool({ id: 'trace', label: '追踪轨迹', desc: '选择一个点，它移动时会留下轨迹线', inputs: [Pe('选择要追踪的点')], run: (app, a) => app.C.exec({ op: 'trace', point: a[0] }).main });

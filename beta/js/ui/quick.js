@@ -220,7 +220,7 @@
 
   function render(app) {
     const bar = document.getElementById('quickbar');
-    const busy = app.ui && (app.ui.toolId !== 'select' || app.ui.picked.length || app.ui.partial.length || app.ui.drag);
+    const busy = app.ui && (!['select', 'lassoSel'].includes(app.ui.toolId) || app.ui.picked.length || app.ui.partial.length || app.ui.drag);
     const acts = busy ? [] : actions(app);
     bar.innerHTML = '';
     if (!acts.length) { bar.classList.add('hidden'); return; }

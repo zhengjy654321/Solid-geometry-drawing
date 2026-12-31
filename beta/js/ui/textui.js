@@ -74,6 +74,7 @@
     });
     if (id && r.pin) app.hudToggle('obj', id, true);
     if (id) app.select(id);
+    return id;
   }
 
   async function editExisting(app, o) {

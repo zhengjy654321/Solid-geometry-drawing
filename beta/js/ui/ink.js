@@ -79,7 +79,7 @@
       this.versions = [{ strokes: [], target: this.target, epoch: 0 }];
       this.last = new WeakMap(); // 所挂位置最近一次的空间坐标（对象被删时用）
       this.paths = new WeakMap();
-      this.o = Object.assign({ tool: 'pen', color: COLORS[1], width: 0, follow: false, erase: 'stroke', size: 1, finger: false, aiColor: COLORS[5], aiWidth: 0, aiThink: 'high', aiAll: false, dock: false }, UI.LS.get('sg.pen', {}));
+      this.o = Object.assign({ tool: 'pen', color: COLORS[1], width: 0, follow: false, erase: 'stroke', size: 1, finger: false, aiColor: COLORS[5], aiWidth: 0, aiThink: 'high', aiAll: false, dock: false, dockBoard: true }, UI.LS.get('sg.pen', {}));
       this.touches = new Map();
       this.penSeen = false;
       this.cv = h('canvas', { id: 'ink' });
@@ -409,6 +409,9 @@
       this.app.render();
       this.ui.updateStatus();
     }
+    boardOn() { return !!(this.app.board && this.app.board.on); }
+    /** 工具条是否常驻：黑板模式默认常驻，普通界面默认不常驻，各记各的 */
+    get docked() { return !!(this.boardOn() ? this.o.dockBoard : this.o.dock); }
     /** 画笔里的"选择"：工具条还在，但手势交给图形（旋转、选对象、拖动点） */
     get hand() { return this.o.tool === 'hand'; }
     toggle() { this.setOn(!this.on); }
@@ -430,13 +433,13 @@
     eraserR() { return this.o.erase === 'part' ? ERASER[this.o.size] : 9; }
     syncBar() {
       const bar = this.bar, o = this.o;
-      const dock = o.dock && !this.on; // 常驻但没在用画笔：按钮都摆着，不高亮
-      bar.classList.toggle('hidden', !this.on && !o.dock);
+      const pinned = this.docked, dock = pinned && !this.on; // 常驻但没在用画笔：按钮都摆着，不高亮
+      bar.classList.toggle('hidden', !this.on && !pinned);
       this.cv.classList.toggle('on', this.on && !this.hand);
       this.cv.classList.toggle('pan', this.o.tool === 'pan');
       document.body.classList.toggle('pen-on', this.on);
       document.body.classList.toggle('pen-hand', (this.on && this.hand) || dock);
-      document.body.classList.toggle('pen-vis', this.on || !!o.dock);
+      document.body.classList.toggle('pen-vis', this.on || pinned);
       if (!this.on && !dock) return;
       const B = (label, active, fn, title, cls) => h('button', { class: (active && !dock ? 'on ' : '') + (cls || ''), title: title || label, onclick: fn }, label);
       const colors = (cur, fn) => COLORS.map((c) => h('button', { class: 'dot' + (c === cur ? ' on' : ''), title: '颜色', style: { background: this.tint(c) }, onclick: () => fn(c) }));
@@ -453,7 +456,7 @@
         B('↶ 撤销', false, () => this.app.undo()),
         B('清空', false, () => { if (this.strokes.length) this.edit(() => this.clear()); }, '清空全部笔记（可以撤销）', 'danger'),
         dock ? null : B('退出', false, () => this.setOn(false), '退出画笔 (Esc)'),
-        h('button', { class: 'dock' + (o.dock ? ' on' : ''), title: o.dock ? '已常驻：用别的工具时工具条也留着。点一下取消' : '常驻：用别的工具时工具条也留在这里，随时点"笔"接着写', onclick: () => { this.set('dock', !o.dock); UI.toast(o.dock ? '工具条已固定在下面' : '已取消固定，退出画笔后工具条会收起'); } }, '📌'));
+        h('button', { class: 'dock' + (pinned ? ' on' : ''), title: pinned ? '已常驻：用别的工具时工具条也留着。点一下取消' : '常驻：用别的工具时工具条也留在这里，随时点"笔"接着写', onclick: () => { this.set(this.boardOn() ? 'dockBoard' : 'dock', !pinned); UI.toast(!pinned ? '工具条已固定在下面' : '已取消固定，退出画笔后工具条会收起'); } }, '📌'));
       const row2 = h('div', { class: 'pr' });
       const add = (...x) => x.flat().forEach((e) => row2.appendChild(e));
       if (dock) { /* 只摆第一排 */ }

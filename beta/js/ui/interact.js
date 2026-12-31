@@ -22,6 +22,7 @@
       this.picked = [];      // 已完成的输入
       this.pickPos = [];     // 每个输入的单击位置（三维）
       this.partial = [];     // 当前输入的部分点（如直线的两点、平面的三点）
+      this.steps = [];
       this.opts = {};        // 各工具选项
       this.drag = null;
       this.down = null;
@@ -55,10 +56,12 @@
       this.picked = [];
       this.pickPos = [];
       this.partial = [];
+      this.steps = [];       // 已完成的每一步，用于"上一步"
       this.app.pickHL = [];
       this.app.preview = [];
       this.app.render();
       this.updateStatus();
+      this.app.emit('picks');
     }
     currentInput() {
       const t = this.tool;
@@ -379,88 +382,196 @@
     // ------------------------------------------------------------ 单击（工具）
     toolClick(x, y, ev, over) {
       const t = this.tool;
-      if (t.click) { t.click(this.app, this, x, y, ev); return; }
+      if (t.click) { // 文字：放好一次后按设置决定是否退出
+        const L = this.toolId;
+        Promise.resolve(t.click(this.app, this, x, y, ev, over)).then((ok) => { if (ok && this.toolId === L) this.afterUse(); });
+        return;
+      }
       const input = this.currentInput();
       if (!input) return;
       this.clearLayer();
       this.lastClick = [x, y];
-      const hits = (over && over.hits) || this.hitAll(x, y);
+      let hits = (over && over.hits) || this.hitAll(x, y);
       // 多边形：单击第一个点闭合
       if (t.variadic === 'closed' && this.picked.length >= 3 && hits.point === this.picked[0]) return this.finishVariadic();
       if (t.variadic === 'open' && this.picked.length >= 2 && hits.point === this.picked[this.picked.length - 1]) return this.finishVariadic();
-      const r = this.accept(input, hits, x, y, ev);
+      let r = this.accept(input, hits, x, y, ev);
       if (!r) { this.flash('这里没有可选的对象：' + this.inputHint(input)); return; }
+      const st = this.mark();
+      let opts = null, idx = 0;
+      if (!r.create) {
+        // 这个位置上还有别的对象也可以选：显示"下一层"
+        opts = (over && over.opts) || this.pickOptions(x, y, ev, input);
+        idx = Math.max(0, opts.findIndex((o) => o.key === this.keyOf(r)));
+        if (this.usedPick(r)) { // 前面已经选过它：自动换成下面还没选过的
+          const k = over && over.opts ? -1 : opts.findIndex((o) => !this.usedPick(o.r));
+          if (k < 0) { this.flash('这个前面已经选过了，请选另一个'); if (over && over.opts) this.pickLayer(st, x, y, ev, opts, idx); return; }
+          idx = k; r = opts[k].r; hits = opts[k].hits;
+        }
+      }
       let value = r.value;
       if (r.create) {
         const sn = (over && over.sn) || this.snap(x, y, ev);
         const id = this.materialize(sn);
         if (!id) return;
+        if (sn && sn.kind === 'point' && this.usedPick(r.partialCreate ? { partial: id } : { value: id })) { this.flash('这个前面已经选过了，请选另一个'); return; }
         // 这个位置下面还有别的面、线：显示"下一层"
         if (sn && sn.kind !== 'point') {
           const snaps = this.snapsAt(x, y, sn);
           if (snaps.length > 1) this.setLayer({ mode: 'create', x, y, snaps, idx: 0, pointId: id });
         }
-        if (r.partialCreate) { r.partial = id; } else value = id;
+        if (r.partialCreate) r = { partial: id, need: r.need }; else value = id;
       }
+      this.steps.push(st);
+      this.ran = false;
       if (r.partial) {
-        if (this.partial.includes(r.partial)) return;
         this.partial.push(r.partial);
-        if (this.partial.length < r.need) { this.app.pickHL = this.picked.flat().concat(this.partial); this.updateStatus(); this.app.render(); return; }
-        value = this.partial.slice();
-        this.partial = [];
+        if (this.partial.length < r.need) value = null;
+        else { value = this.partial.slice(); this.partial = []; }
       }
-      if (t.variadic === 'set' && this.picked.includes(value)) { this.picked = this.picked.filter((x) => x !== value); }
-      else {
-        this.picked.push(value);
-        // 记录单击位置（翻折时用于判断折起哪一侧）
-        let pos = null;
-        const fo = !Array.isArray(value) && this.S.map.get(value);
-        if (fo && (fo.type === 'polygon' || fo.type === 'plane') && fo.v) pos = this.cam.rayPlane(x, y, fo.type === 'polygon' ? fo.v.plane : fo.v);
-        this.pickPos[this.picked.length - 1] = pos;
+      if (value != null) {
+        if (t.variadic === 'set' && this.picked.includes(value)) this.picked = this.picked.filter((x) => x !== value);
+        else {
+          this.picked.push(value);
+          // 记录单击位置（翻折时用于判断折起哪一侧）
+          let pos = null;
+          const fo = !Array.isArray(value) && this.S.map.get(value);
+          if (fo && (fo.type === 'polygon' || fo.type === 'plane') && fo.v) pos = this.cam.rayPlane(x, y, fo.type === 'polygon' ? fo.v.plane : fo.v);
+          this.pickPos[this.picked.length - 1] = pos;
+        }
       }
-      this.app.pickHL = this.picked.flat();
-      if (t.variadic) { this.updateStatus(); this.app.render(); return; }
-      if (this.picked.length >= t.inputs.length) this.runTool();
-      else { this.updateStatus(); this.app.render(); }
+      if (!t.variadic && this.picked.length >= t.inputs.length) this.runTool();
+      else this.showPicks();
+      if (opts && opts.length > 1) this.pickLayer(st, x, y, ev, opts, idx);
+      if (this.ran) this.afterUse();
     }
+    showPicks() {
+      this.app.pickHL = this.picked.flat().concat(this.partial);
+      this.updateStatus();
+      this.app.render();
+      this.app.emit('picks');
+    }
+
+    // ------------------------------------------------------------ 工具中的"下一层"与"上一步"
+    keyOf(r) { return JSON.stringify(r.partial ? ['p', r.partial] : r.value); }
+    /** 当前步骤在光标处可以选的全部已有对象（外层在前，指同一个东西的只留一个） */
+    pickOptions(x, y, ev, input) {
+      const out = [], empty = { point: null, line: null, face: null, sphere: null, label: null };
+      for (const c of this.candidates(x, y)) {
+        const hits = Object.assign({}, empty, { [c.kind]: c.id });
+        const r = this.accept(input, hits, x, y, ev);
+        if (!r || r.create) continue;
+        const key = this.keyOf(r);
+        if (!out.some((o) => o.key === key)) out.push({ id: r.partial || r.value, hits, r, key });
+      }
+      return out;
+    }
+    /** 前面的步骤已经选过这个对象（选了也没有意义） */
+    usedPick(r) {
+      const t = this.tool;
+      if (r.partial) return this.partial.includes(r.partial);
+      if (t.variadic === 'set') return false;
+      if (t.variadic === 'open') return this.picked[this.picked.length - 1] === r.value;
+      return this.picked.includes(r.value);
+    }
+    /** 选好后可以换成同一位置的下一个对象；即使工具已经执行完，也会先退回这一步再重做 */
+    pickLayer(st, x, y, ev, opts, idx) {
+      const U = this.app.undoStack, end = U[U.length - 1];
+      this.setLayer({
+        mode: 'pick', x, y, list: opts.map((o) => o.id), idx,
+        onNext: (id, i) => {
+          if (U[U.length - 1] !== end) { UI.toast('后面又有别的改动，不能再换了，可以先撤销'); this.clearLayer(); return; }
+          if (this.toolId !== st.tool) this.setTool(st.tool);
+          if (this.app.sel.length) this.app.select([]);
+          if (!this.restoreTo(st)) return;
+          this.steps = st.steps.slice();
+          this.toolClick(x, y, ev, { hits: opts[i].hits, opts });
+        },
+      });
+    }
+    /** 记下当前进度，供退回 */
+    mark() { const U = this.app.undoStack; return { tool: this.toolId, steps: this.steps.slice(), picked: this.picked.slice(), pickPos: this.pickPos.slice(), partial: this.partial.slice(), top: U[U.length - 1] }; }
+    /** 回到某个进度；这之后顺手新建的点也一起撤掉 */
+    restoreTo(st) {
+      const U = this.app.undoStack;
+      if (st.top !== undefined && !U.includes(st.top)) return false;
+      this._back = true;
+      for (let k = 0; k < 10 && U.length && U[U.length - 1] !== st.top; k++) this.app.undo(true);
+      this._back = false;
+      this.picked = st.picked.slice(); this.pickPos = st.pickPos.slice(); this.partial = st.partial.slice();
+      return true;
+    }
+    canBack() { return this.toolId !== 'select' && this.steps.length > 0; }
+    stepBack() {
+      const st = this.steps.pop();
+      if (!st) return;
+      this.clearLayer();
+      if (!this.restoreTo(st)) { this.reset(); return; }
+      this.showPicks();
+    }
+    /** 用完一次：按设置接着用，或自动退出（保留选中的结果和"下一层"） */
+    afterUse() {
+      if (!SG.ToolPrefs || !SG.ToolPrefs.isOnce(this.app, this.toolId)) return;
+      const L = this.layer, pin = this.pinSel;
+      this.setTool('select');
+      this.pinSel = pin;
+      if (pin && pin.length) SG.Quick.render(this.app);
+      if (L) this.setLayer(L);
+    }
+
     /** 以某个已有对象作为当前工具的下一个输入（快捷栏使用） */
     toolClickPick(id) {
       const t = this.tool;
       if (!t || !t.inputs) return;
+      this.steps.push(this.mark());
       this.picked.push(id);
-      this.app.pickHL = this.picked.flat();
+      this.ran = false;
       if (!t.variadic && this.picked.length >= t.inputs.length) this.runTool();
-      else { this.updateStatus(); this.app.render(); }
+      else this.showPicks();
+      if (this.ran) this.afterUse();
+    }
+    /** 执行 fn；新作出的对象如果无效（例如两直线平行没有交点）就报错回滚，不留下看不见的坏对象 */
+    valid(fn) {
+      const S = this.S, old = new Set(S.objects.map((o) => o.id));
+      const res = fn();
+      S.recompute();
+      const bad = S.objects.find((o) => o.err && !old.has(o.id));
+      if (bad) throw new Error(bad.err);
+      return res;
     }
     runTool() {
       const t = this.tool;
       const args = this.picked.slice();
       const extra = { pos: this.pickPos.slice() };
       const o = this.opts[this.toolId] || {};
+      const steps = this.steps;
       this.reset();
-      const res = this.app.change(t.label, () => t.run(this.app, args, o, extra));
+      const res = this.app.change(t.label, () => this.valid(() => t.run(this.app, args, o, extra)));
+      if (res === undefined) { // 作不出来：只退回最后一步，前面选的还在
+        this.steps = steps;
+        this.stepBack();
+        return;
+      }
       if (res && res !== true) {
         const id = Array.isArray(res) ? res[0] : res;
         if (this.S.map.has(id) && this.toolId !== 'point') this.app.select(id);
       }
+      this.ran = true;
       this.updateStatus();
     }
     finishVariadic() {
       const t = this.tool;
-      const ids = this.picked.slice();
+      const ids = this.picked.slice(), need = { polygon: 3, polyline: 2, hull: 4 }[t.id] || 0;
+      if (ids.length < need) { UI.toast({ polygon: '多边形至少需要 3 个顶点', polyline: '至少需要 2 个点', hull: '至少选择 4 个不共面的点' }[t.id], 'err'); return; }
+      const st = this.mark(), steps = this.steps;
       this.reset();
-      if (t.id === 'polygon') {
-        if (ids.length < 3) return UI.toast('多边形至少需要 3 个顶点', 'err');
-        const id = this.app.change('多边形', () => this.app.C.exec({ op: 'polygon', points: ids }).main);
-        if (id) this.app.select(id);
-      } else if (t.id === 'polyline') {
-        if (ids.length < 2) return;
-        this.app.change('折线', () => { for (let i = 0; i + 1 < ids.length; i++) this.app.C.ensureSegment(ids[i], ids[i + 1]); });
-      } else if (t.id === 'hull') {
-        if (ids.length < 4) return UI.toast('至少选择 4 个不共面的点', 'err');
-        const id = this.app.change('多面体', () => this.app.C.exec({ op: 'hull', points: ids }).main);
-        if (id) this.app.select(id);
-      }
+      let id;
+      if (t.id === 'polygon') id = this.app.change('多边形', () => this.valid(() => this.app.C.exec({ op: 'polygon', points: ids }).main));
+      else if (t.id === 'polyline') id = this.app.change('折线', () => { for (let i = 0; i + 1 < ids.length; i++) this.app.C.ensureSegment(ids[i], ids[i + 1]); });
+      else if (t.id === 'hull') id = this.app.change('多面体', () => this.valid(() => this.app.C.exec({ op: 'hull', points: ids }).main));
+      if (id === undefined) { this.restoreTo(st); this.steps = steps; this.showPicks(); return; }
+      if (id && id !== true) this.app.select(id);
+      this.afterUse();
     }
 
     inputHint(input) {
@@ -480,7 +591,7 @@
       if (this.app.ink && this.app.ink.on && !this.app.ink.hand) { this.app.emit('status', '<b>画笔</b>：单指或笔书写，双指缩放、平移；鼠标右键拖动可旋转图形，想用手旋转、选对象就点"选择"（V），继续写点"笔"（B）。Esc 退出'); return; }
       const t = this.tool;
       let s;
-      if (this.toolId === 'lassoSel') s = '<b>圈选</b>：按住拖动画一个圈，选中圈里的全部对象（按住 Shift 加选）；上方可以勾选要圈哪几类。Esc 取消';
+      if (this.toolId === 'lassoSel') s = '<b>圈选</b>：' + (this.app.sel.length ? '已选择 ' + this.app.sel.length + ' 个对象，可以重新圈；' : '按住拖动画一个圈，') + '按住 Shift 加选；上方可以勾选要圈哪几类。要旋转图形请回到"选择"（Esc）';
       else if (!t || this.toolId === 'select') {
         const n = this.app.sel.length;
         s = n ? '已选择 ' + n + ' 个对象。' + (this.multi ? '多选已打开：单击对象加入或去掉；' : '点"多选"或 Shift+单击 可多选；') + '长按（右键）列出这里的全部对象；Delete 删除；Esc 取消选择' : (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? '点按选择对象，拖动蓝色动点；单指拖动空白处旋转，双指捏合缩放、双指拖动平移；右下角"视角"可精确转动' : '单击选择对象，拖动蓝色动点；拖动空白处旋转，右键拖动也可旋转，Shift+拖动平移，滚轮缩放');
@@ -713,7 +824,11 @@
       this.bar.addEventListener('pointerdown', (e) => e.stopPropagation());
       if (cv.parentElement) cv.parentElement.appendChild(this.bar);
       this.app.on('select', () => this.syncBar());
-      this.app.on('change', () => this.syncBar());
+      this.app.on('change', () => {
+        this.syncBar();
+        // 已选的对象被删掉了（例如撤销）：重新开始这个工具
+        if (!this._back && this.picked.flat().concat(this.partial).some((id) => !this.S.map.has(id))) this.reset();
+      });
       this.app.on('camera', () => { if (this.layer) this.clearLayer(); });
       const cancelLong = () => { clearTimeout(this._lpT); this._lpT = null; };
 
@@ -855,7 +970,7 @@
         this.drag = null;
         this.down = null;
         if (d && d.kind === 'point' && !d.pending) { this.drag = d; this.endDrag(); return; }
-        if (d && d.kind === 'lasso') { this.app.preview = []; if (d.pts.length > 3) this.lassoSelect(d.pts, d.add); else this.app.render(); return; }
+        if (d && d.kind === 'lasso') { this.app.preview = []; if (d.pts.length > 3) this.lassoSelect(d.pts, d.add); else this.clickSelect(x, y, e); return; }
         if (d && d.kind === 'label') {
           if (d.moved) { this.app.pushUndo(d.snap); this.app.afterChange(); }
           else { this.app.select(d.id); if (SG.TextUI) SG.TextUI.labelMenu(this.app, d.id, e.clientX, e.clientY); }
@@ -934,10 +1049,10 @@
       }
       const pins = app.figs.multi ? app.figs.inside(poly).filter((id) => S.fig(id).pin) : [];
       const old = add ? app.sel.slice() : [];
-      this.setTool('select');
       this.pinSel = pins;
       app.select([...new Set(old.concat(ids))]);
-      if (!ids.length && !pins.length) UI.toast('圈里没有完整的对象，圈大一点试试');
+      if (!ids.length && !pins.length) { UI.toast('圈里没有完整的对象，圈大一点再试'); return; }
+      this.afterUse();
     }
     clickSelect(x, y, e) {
       this.pinSel = [];
@@ -963,7 +1078,7 @@
       if (!L) return;
       if (L.onNext) {
         L.idx = (L.idx + 1) % L.list.length;
-        L.onNext(L.list[L.idx]);
+        L.onNext(L.list[L.idx], L.idx);
       } else if (L.mode === 'select') {
         const prev = L.list[L.idx];
         L.idx = (L.idx + 1) % L.list.length;
@@ -995,8 +1110,8 @@
       const app = this.app, L = this.layer;
       if (L && L.mode === 'create' && !this.S.map.has(L.pointId)) this.layer = null;
       if (L && L.mode === 'select' && !L.list.some((id) => app.sel.includes(id))) this.layer = null;
-      const sel = this.toolId === 'select' && app.sel.length > 0;
-      if (!sel && this.toolId === 'select') this.multi = false;
+      const sel = (this.toolId === 'select' || this.toolId === 'lassoSel') && app.sel.length > 0;
+      if (!sel) this.multi = false;
       const showLayer = this.layer && (this.layer.mode === 'create' ? this.layer.snaps.length : this.layer.list.length) > 1;
       bar.innerHTML = '';
       if (!showLayer && !sel) { bar.classList.add('hidden'); return; }
@@ -1021,13 +1136,16 @@
         return opts;
       }
       const input = this.currentInput();
+      if (this.tool && this.tool.anchors) { // 文字：跟随这里的某个点、线，或固定位置
+        const none = { point: null, line: null, face: null, sphere: null, label: null };
+        for (const c of list) if (c.kind === 'point' || (c.kind === 'line' && SG.LINE_TYPES.has(this.S.map.get(c.id).type))) opts.push({ id: c.id, label: '跟随 ' + this.shortName(c.id), run: () => this.toolClick(x, y, ev, { hits: Object.assign({}, none, { [c.kind]: c.id }) }) });
+        opts.push({ id: null, label: '放在这里（固定位置）', run: () => this.toolClick(x, y, ev, { hits: none }) });
+        return opts;
+      }
       if (!input || (this.tool && this.tool.click)) return opts;
       const empty = { point: null, line: null, face: null, sphere: null, label: null };
-      for (const c of list) {
-        const hits = Object.assign({}, empty, { [c.kind]: c.id });
-        const r = this.accept(input, hits, x, y, ev);
-        if (r && !r.create) opts.push({ id: c.id, label: this.shortName(c.id), run: () => this.toolClick(x, y, ev, { hits }) });
-      }
+      const ps = this.pickOptions(x, y, ev, input);
+      ps.forEach((o) => { if (!this.usedPick(o.r)) opts.push({ id: o.id, label: this.shortName(o.id), run: () => this.toolClick(x, y, ev, { hits: o.hits, opts: ps }) }); });
       const rc = this.accept(input, empty, x, y, ev);
       if (rc && rc.create) {
         for (const sn of this.snapsAt(x, y)) {
@@ -1095,6 +1213,7 @@
         return;
       }
       if (k === 'Enter') { if (this.tool && this.tool.variadic) this.finishVariadic(); return; }
+      if (k === 'Backspace' && this.canBack()) { e.preventDefault(); this.stepBack(); return; }
       if (k === 'Delete' || k === 'Backspace') {
         if (app.sel.length) { e.preventDefault(); const ids = app.sel.slice(); if (ids.length > 1 && SG.Panels) SG.Panels.confirmRemove(app, ids); else app.change('删除', () => app.S.remove(ids)); }
         return;

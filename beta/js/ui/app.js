@@ -19,6 +19,7 @@
       attachProblem: true,
     },
     board: {},
+    once: {}, // 用完自动退出的工具
     view: {
       fontSize: 17, lineScale: 1, hiddenMode: 'dashed', gridStep: 1, gridExtent: 5,
       snapGrid: true, snapStep: 0.5, showDots: true, labelNew: false, exportHud: true,
@@ -110,7 +111,9 @@
       if (this.undoStack.length > 300) this.undoStack.shift();
       this.redoStack = [];
     }
-    undo() {
+    /** raw：直接撤销；否则工具做到一半时先退回上一步 */
+    undo(raw) {
+      if (raw !== true && this.ui && this.ui.canBack && this.ui.canBack()) { this.ui.stepBack(); return; }
       if (!this.undoStack.length) return UI.toast('没有可撤销的操作');
       this.redoStack.push(this.snapshot());
       this.restore(this.undoStack.pop());
