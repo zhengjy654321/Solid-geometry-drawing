@@ -629,7 +629,7 @@
       if (!items.length) continue;
       list.appendChild(h('div', { class: 'grp' }, title + '（' + items.length + '）'));
       for (const o of items) {
-        const row = h('div', { class: 'item' + (app.sel.includes(o.id) ? ' sel' : '') + (SG.isNoPick(S, o.id) ? ' nopick' : ''), title: SG.isNoPick(S, o.id) ? '不可选中（在属性里可以关掉）' : null, onclick: (e) => app.select(o.id, e.shiftKey || e.ctrlKey) },
+        const row = h('div', { class: 'item' + (app.sel.includes(o.id) ? ' sel' : '') + (SG.isNoPick(S, o.id) ? ' nopick' : ''), title: SG.isNoPick(S, o.id) ? '不可选中（在属性里可以关掉）' : null, onclick: (e) => { app.select(o.id, e.shiftKey || e.ctrlKey); app.reveal([o.id]); } },
           h('button', { class: o.hidden ? 'off' : '', title: o.hidden ? '显示' : '隐藏', onclick: (e) => { e.stopPropagation(); app.change('隐藏', () => { o.hidden = !o.hidden; }); } }, '👁'),
           h('span', { class: 'nm', html: UI.nameHTML(S.displayName(o)) }),
           h('span', { class: 'ds' + (o.err ? ' err' : ''), title: o.err || describeDef(S, o.def) }, o.err ? '无效：' + o.err : describeDef(S, o.def)),

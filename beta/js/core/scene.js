@@ -813,14 +813,20 @@
           for (const k of Object.keys(o)) if (k !== 'v' && k !== 'err' && k[0] !== '_') r[k] = o[k];
           return JSON.parse(JSON.stringify(r));
         }),
-        figs: this.figs.length ? this.figs.map((f) => ({ id: f.id, c: f.c.slice(), T: f.T.slice(), pin: f.pin })) : undefined,
+        figs: this.figs.length ? this.figs.map((f) => ({ id: f.id, c: f.c.slice(), T: f.T.slice(), pin: f.pin, view: f.view, work: f.work, pivot: f.pivot })) : undefined,
+        figCur: this.figs.length ? this.figCur : undefined,
         figView: this.figs.length ? this.figView : undefined,
       };
     }
     load(json) {
       this.clear();
       for (const o of json.objects || []) this.add(o);
-      this.figs = (json.figs || []).map((f) => (f.pin ? { id: f.id, c: f.c.slice(), T: f.T.slice(), pin: f.pin } : { id: f.id, c: f.c.slice(), T: f.T.slice() }));
+      this.figs = (json.figs || []).map((f) => {
+        const g = { id: f.id, c: f.c.slice(), T: f.T.slice() };
+        for (const k of ['pin', 'view', 'work', 'pivot']) if (f[k]) g[k] = f[k];
+        return g;
+      });
+      this.figCur = json.figCur || null;
       this.figView = json.figView || null;
     }
   }

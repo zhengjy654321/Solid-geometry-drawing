@@ -35,7 +35,7 @@
       el.innerHTML = '';
       this.body = h('div', { class: 'vc-body' });
       el.appendChild(h('button', { class: 'vc-head', title: '展开 / 收起视角控制器', onclick: () => this.toggle() },
-        h('span', null, '⟳ 视角'), this.caret = h('span', { class: 'vc-caret' }, this.open ? '▾' : '▸')));
+        this.title = h('span', null, '⟳ 视角'), this.caret = h('span', { class: 'vc-caret' }, this.open ? '▾' : '▸')));
       el.appendChild(this.body);
 
       // 坐标轴指示器 + 摇杆
@@ -63,7 +63,7 @@
         btn('▼', '图形向下翻 15°（看到更多顶面）', 0, STEP)));
       this.body.appendChild(h('div', { class: 'vc-btns' },
         h('button', { title: '水平转 180°，看图形的背面', onclick: () => app.rotateView(180, 0) }, '转到背面'),
-        h('button', { title: '回到默认的斜视角度（基准面恢复为底面 xOy）', onclick: () => { if (app.cam.base) app.setViewBase(null); app.setAngles(32, 18); app.fit(); } }, '复位')));
+        h('button', { title: '回到默认的斜视角度（基准面恢复为底面 xOy）', onclick: () => { if (app.cam.base) app.setViewBase(null); app.setAngles(32, 18); if (app.figs.list.length < 2) app.fit(); } }, '复位')));
 
       // 视角基准面
       this.baseSel = h('select', { class: 'vc-base-sel', title: '旋转时以哪个面作为"地面"' });
@@ -78,10 +78,15 @@
         this.refresh(true);
       });
       this.baseBtns = h('div', { class: 'vc-btns' },
-        h('button', { title: '把基准面摆成课本中底面的样子（正立的斜视角度）', onclick: () => { app.setAngles(app.cam.az, 18); app.fit(); } }, '放平'),
+        h('button', { title: '把基准面摆成课本中底面的样子（正立的斜视角度）', onclick: () => { app.setAngles(app.cam.az, 18); if (app.figs.list.length < 2) app.fit(); } }, '放平'),
         h('button', { title: '垂直正对基准面看', onclick: () => app.setAngles(app.cam.az, 89.9) }, '正对'));
       this.body.appendChild(h('div', { class: 'vc-base' }, h('span', null, '基准面'), this.baseSel));
       this.body.appendChild(this.baseBtns);
+      // 旋转中心（选中一个点可以改）、全部一起转
+      this.body.appendChild(this.pivRow = h('div', { class: 'vc-base' }, h('span', null, '旋转中心'), this.pivTxt = h('b', { style: { flex: 1 } }),
+        h('button', { class: 'btn', onclick: () => app.figs.setPivot(null) }, '恢复默认')));
+      this.allCb = h('input', { type: 'checkbox', onchange: (e) => { app.view.turnAll = e.target.checked; app.saveSettings(); } });
+      this.body.appendChild(this.allRow = h('label', { class: 'vc-check' }, this.allCb, '全部图形一起转'));
 
       // 高级设置
       this.azIn = h('input', { type: 'number', step: 1, class: 'vc-num' });
@@ -236,6 +241,12 @@
       this.elIn.disabled = ob; this.elRg.disabled = ob;
       this.obliqueNote.style.display = ob ? '' : 'none';
       this.lockCb.checked = this.app.rotLockOn();
+      const F = this.app.figs, cur = F.cur(), piv = F.pivotOf(cur);
+      this.title.textContent = '⟳ 视角' + (F.list.length > 1 ? ' · ' + F.no(cur.id) : '');
+      this.pivRow.style.display = piv ? '' : 'none';
+      this.pivTxt.textContent = piv ? '点 ' + piv.name : '';
+      this.allRow.style.display = F.list.length > 1 ? '' : 'none';
+      this.allCb.checked = !!this.app.view.turnAll;
       const b = this.app.cam.base;
       const opts = [['xy', '底面 xOy（默认）']].concat(b ? [['cur', '● ' + this.app.viewBaseLabel()]] : []).concat([['work', '当前工作面'], ['pick', '选择一个面…']]);
       const key = opts.map((o) => o.join(':')).join('|');

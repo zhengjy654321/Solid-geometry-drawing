@@ -158,7 +158,6 @@
 
     // ------------------------------------------------------------ 吸附
     snap(x, y, ev) {
-      if (this.app.figs.multi) this.app.figs.active = this.app.figs.nearest([x, y, x, y], true) || this.app.figs.active;
       const S = this.S, cam = this.cam;
       const hits = this.hitAll(x, y);
       const noObj = ev && ev.altKey;
@@ -174,18 +173,31 @@
         const r = id && this.snapFor(id, x, y);
         if (r) return r;
       }
-      // 工作面
+      // 工作面：画到一半时接着画在同一个图形上；否则归最近的图形，离得都很远时自成一个新图形
+      const figs = this.app.figs, near = !this.busy() && (figs.free() ? figs.nearest([x, y, x, y], true) : null);
+      const fresh = !this.busy() && (this.app.work.kind !== 'ref' && figs.farAway(x, y) || (figs.multi && !figs.free()));
+      if (near && !fresh) figs.setCur(near);
       const wp = this.app.workPlane();
       let q = cam.rayPlane(x, y, wp);
       if (!q) return null;
       const view = this.app.view;
       if (view.snapGrid && !(ev && ev.altKey)) q = this.gridSnap(q, wp);
       const fmt = (v) => SG.Exact.fmtNum(v, 2);
-      return { kind: 'work', pos: q, text: '工作面上 (' + q.map(fmt).join(', ') + ')' };
+      return { kind: 'work', fresh, pos: q, text: (fresh ? '新图形，' : '') + '工作面上 (' + q.map(fmt).join(', ') + ')' };
     }
+    /** 工具已经选了前几步 */
+    busy() { return this.picked.length + this.partial.length > 0; }
+    /** 预览用主相机画：把别的图形里的点换成画面上同一位置的点 */
+    shown(p, id) {
+      const c = id ? this.app.figs.camOf(id) : this.cam;
+      if (c === this.cam) return p;
+      const s = c.project(p);
+      return this.cam.ray(s[0], s[1]).o;
+    }
+    shownSnap(sn) { const d = sn.def || {}; return this.shown(sn.pos, sn.id || sn.ref || sn.circle || sn.sphere || sn.curve || sn.a || d.a || d.line || d.c1); }
     /** 在指定的线、圆、面或球上取光标处的点；不适用时返回 null */
     snapFor(id, x, y) {
-      const S = this.S, cam = this.cam;
+      const S = this.S, cam = this.app.figs.camOf(id);
       const o = S.map.get(id);
       if (!o || !o.v) return null;
       {
@@ -237,7 +249,7 @@
     }
     /** 曲线上离光标最近处的参数 t（0~1） */
     curveT(o, x, y) {
-      const d = (t) => { const p = this.cam.project(o.v.at(t)); return Math.hypot(p[0] - x, p[1] - y); };
+      const cam = this.app.figs.camOf(o.id), d = (t) => { const p = cam.project(o.v.at(t)); return Math.hypot(p[0] - x, p[1] - y); };
       let b = 0, bd = Infinity;
       for (let i = 0; i <= 200; i++) { const e = d(i / 200); if (e < bd) { bd = e; b = i / 200; } }
       for (let h = 1 / 400; h > 1e-6; h /= 2) for (const t of [b - h, b + h]) if (t >= 0 && t <= 1 && d(t) < bd) { bd = d(t); b = t; }
@@ -257,7 +269,8 @@
     }
     /** 光标附近两条曲线（直线、圆）的交点 */
     snapIntersection(x, y) {
-      const S = this.S, cam = this.cam, dl = this.app.dl;
+      const S = this.S, dl = this.app.dl;
+      let cam = this.cam;
       if (!dl) return null;
       const near = new Map();
       for (const l of dl.hits.lines) {
@@ -282,6 +295,8 @@
         for (let j = i + 1; j < ids.length; j++) {
           let a = S.map.get(ids[i]), b = S.map.get(ids[j]);
           const isL = (o) => SG.LINE_TYPES.has(o.type);
+          if (S.figOf(a.id) !== S.figOf(b.id)) continue;
+          cam = this.app.figs.camOf(a.id);
           if (!isL(a) && isL(b)) [a, b] = [b, a];
           const nm = S.displayName(a) + ' 与 ' + S.displayName(b) + ' 的交点';
           if (isL(a) && isL(b)) {
@@ -312,7 +327,9 @@
       if (sn.kind === 'point') return sn.id;
       return this.app.change('新建点', () => {
         const r = this.snapDef(sn);
-        return this.app.C.addPoint(r.def, r.opts).id;
+        const o = this.app.C.addPoint(r.def, r.opts);
+        if (sn.fresh) o.fig = this.app.figs.spawn().id;
+        return o.id;
       });
     }
     /** 吸附结果对应的点定义 */
@@ -463,10 +480,12 @@
           // 记录单击位置（翻折时用于判断折起哪一侧）
           let pos = null;
           const fo = !Array.isArray(value) && this.S.map.get(value);
-          if (fo && (fo.type === 'polygon' || fo.type === 'plane') && fo.v) pos = this.cam.rayPlane(x, y, fo.type === 'polygon' ? fo.v.plane : fo.v);
+          if (fo && (fo.type === 'polygon' || fo.type === 'plane') && fo.v) pos = this.app.figs.camOf(fo.id).rayPlane(x, y, fo.type === 'polygon' ? fo.v.plane : fo.v);
           this.pickPos[this.picked.length - 1] = pos;
         }
       }
+      // 从哪个图形开始作图，就以它为当前图形
+      if (st.picked.length + st.partial.length === 0) this.app.figs.touch(this.picked.concat(this.partial).flat()[0]);
       if (!t.variadic && this.picked.length >= t.inputs.length) this.runTool();
       else this.showPicks();
       if (opts && opts.length > 1) this.pickLayer(st, x, y, ev, opts, idx);
@@ -660,17 +679,17 @@
             const sn = this.snap(x, y, ev);
             if (sn) {
               if (sn.kind === 'point') hoverId = sn.id;
-              else app.preview.push({ type: 'point', p: sn.pos });
+              else app.preview.push({ type: 'point', p: this.shownSnap(sn) });
               extra = sn.text;
               const last = this.lastPointPos();
-              if (last && (t.id === 'segment' || t.id === 'lineInf' || t.id === 'ray' || t.variadic)) app.preview.push({ type: 'seg', a: last, b: sn.pos });
+              if (last && (t.id === 'segment' || t.id === 'lineInf' || t.id === 'ray' || t.variadic)) app.preview.push({ type: 'seg', a: last, b: this.shownSnap(sn) });
               if (t.id === 'sphereCR' && sn.pos) extra += '　半径 ' + (this.opts[t.id] || {}).r;
             }
           }
           if (t.variadic === 'closed' && this.picked.length >= 2) {
-            const pts = this.picked.map((id) => this.S.map.get(id).v);
+            const pts = this.picked.map((id) => this.shown(this.S.map.get(id).v, id));
             const sn = r && r.create ? this.snap(x, y, ev) : null;
-            if (sn) pts.push(sn.pos); else if (hits.point) pts.push(this.S.map.get(hits.point).v);
+            if (sn) pts.push(this.shownSnap(sn)); else if (hits.point) pts.push(this.shown(this.S.map.get(hits.point).v, hits.point));
             if (pts.length >= 3) app.preview.push({ type: 'poly', pts });
           }
         }
@@ -687,7 +706,7 @@
       else if (this.partial.length) id = this.partial[this.partial.length - 1];
       else if (this.picked.length && t.inputs[this.picked.length - 1].type === 'point') id = this.picked[this.picked.length - 1];
       const o = id && this.S.map.get(id);
-      return o && o.v;
+      return o && o.v && this.shown(o.v, id);
     }
     describe(o) {
       if (!o) return '';
@@ -950,8 +969,8 @@
           return;
         }
         if (d.kind === 'rotate') {
+          if (!d.go) { d.go = true; if (this.down) this.app.figs.focus(this.down.x, this.down.y); } // 手按在哪个图形上，就转哪个；转的过程中不再换
           let dx = x - d.x, dy = y - d.y;
-          const cam = this.cam;
           // 方向锁定：先判断这一下主要是横向还是竖向滑动，之后只按该方向旋转
           if (this.app.rotLockOn()) {
             if (!d.axis) {
@@ -962,12 +981,8 @@
             }
             if (d.axis === 'h') dy = 0; else dx = 0;
           }
-          if (cam.mode === 'oblique') cam.yaw += dx * 0.4;
-          else { cam.az -= dx * 0.4; cam.el = this.app.fixEl(cam.el + dy * 0.4); }
-          cam.update();
           d.x = x; d.y = y;
-          this.app.render();
-          this.app.emit('camera');
+          this.app.rotateView(-dx * 0.4, dy * 0.4);
         } else if (d.kind === 'pan') {
           this.cam.panX += x - d.x; this.cam.panY += y - d.y;
           d.x = x; d.y = y;
@@ -981,7 +996,7 @@
           const anchor = o.type === 'measure' ? o.v.at : o.type === 'mark' ? o.v && o.v.p : o.v;
           if (anchor && Array.isArray(anchor) && d.lx != null) {
             // 文字随手指 / 鼠标平移，不会跳到光标处
-            const p = this.cam.project(anchor);
+            const p = this.app.figs.camOf(o.id).project(anchor);
             o.style.labelOffset = [d.lx + x - d.x - p[0], d.ly + y - d.y - p[1]];
             d.moved = true;
             this.app.render();
@@ -1051,7 +1066,7 @@
         case 'polygon': return v.pts;
         case 'plane': return SG.Renderer.planeCorners(v, o.style.size);
         case 'circle': return ring(v.c, v.u, v.v, v.r);
-        case 'sphere': return ring(v.c, this.cam.a1, this.cam.a2, v.r);
+        case 'sphere': { const cam = this.app.figs.camOf(o.id); return ring(v.c, cam.a1, cam.a2, v.r); }
         case 'solid': {
           if (v.curved) { const c = v.curved, u = V.anyPerp(c.n), w = V.cross(c.n, u); return ring(c.c0, u, w, c.r1).concat(ring(c.c1, u, w, c.r2)); }
           return (o.verts || []).map((id) => this.S.map.get(id)).filter((p) => p && p.v).map((p) => p.v);
@@ -1063,7 +1078,7 @@
         default: return [];
       }
     }
-    /** 选中圈内的全部对象：要整个都在圈里才算；固定着的图形单独记下，可以解锁 */
+    /** 选中圈内的全部对象：要整个都在圈里才算；锁定的图形单独记下，可以解锁 */
     lassoSelect(poly, add) {
       const S = this.S, app = this.app, o = this.opts.lassoSel || {};
       const kind = (t) => (t === 'point' ? 'pt' : SG.LINE_TYPES.has(t) || t === 'circle' || t === 'curve' ? 'ln' : t === 'polygon' || t === 'plane' ? 'fc' : t === 'solid' || t === 'sphere' || t === 'surface' ? 'sd' : null);
@@ -1074,8 +1089,8 @@
         if (par && par.hidden) continue;
         const k = kind(x.type);
         if (k && o[k] === false) continue;
-        const ps = this.samples(x);
-        if (ps.length && ps.every((p) => G.pointInPoly2(this.cam.project(p), poly))) ids.push(x.id);
+        const ps = this.samples(x), cam = app.figs.camOf(x.id);
+        if (ps.length && ps.every((p) => G.pointInPoly2(cam.project(p), poly))) ids.push(x.id);
       }
       const pins = app.figs.multi ? app.figs.inside(poly).filter((id) => S.fig(id).pin) : [];
       const old = add ? app.sel.slice() : [];

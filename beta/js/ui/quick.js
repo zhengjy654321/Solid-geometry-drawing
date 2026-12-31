@@ -11,9 +11,9 @@
     const S = app.S, C = app.C;
     const sel = app.selected();
     const n = sel.length;
-    // 圈中了固定着的图形：可以解锁
+    // 圈中了锁定的图形：可以解锁
     const pin = (app.ui.pinSel || []).filter((id) => (S.fig(id) || {}).pin);
-    const unlock = { label: '🔓 解锁（恢复三维）', fn: () => { app.ui.pinSel = []; app.figs.setPin(pin, false); UI.toast('已解锁，又可以旋转了', 'ok'); } };
+    const unlock = { label: '🔓 解锁', fn: () => { app.ui.pinSel = []; app.figs.setPin(pin, false); UI.toast('已解锁', 'ok'); } };
     if (!n) return pin.length ? [unlock] : [];
     const is = (t) => sel.filter((o) => (typeof t === 'string' ? o.type === t : t.has(o.type)));
     const pts = is('point'), lines = is(SG.LINE_TYPES), polys = is('polygon'), planes = is('plane'), sph = is('sphere'), circles = is('circle'), solidsSel = is('solid');
@@ -222,7 +222,11 @@
     }
     if (n === 1 && sel[0].def.kind === 'cut') add('换成另一侧', run('换一侧', () => () => { sel[0].def.side = -sel[0].def.side; }, true));
     if (n === 1 && sel[0].type === 'curve') add('曲线上的动点', run('动点', exec({ op: 'pointOnCurve', curve: sel[0].id, t: 0.3 })));
-    add('📌 固定到二维', () => { app.figs.ensure(); const f = [...new Set(sel.map((o) => S.figOf(o.id)).filter(Boolean))]; app.figs.setPin(f, true); UI.toast('已固定：旋转时它不再转动。点图形左上角的 📌 可以解锁', 'ok'); });
+    if (n === 1 && sel[0].type === 'point') {
+      const o = sel[0], f = S.fig(S.figOf(o.id)), on = f && f.pivot === o.id;
+      add(on ? '恢复默认旋转中心' : '设为旋转中心', () => { app.figs.setPivot(on ? null : o.id); UI.toast(on ? '旋转中心已恢复为图形正中' : '现在这个图形绕点 ' + o.name + ' 旋转', 'ok'); });
+    }
+    add('🔒 锁定', () => { app.figs.ensure(); const f = [...new Set(sel.map((o) => S.figOf(o.id)).filter(Boolean))]; app.figs.setPin(f, true); UI.toast('已锁定：点不中，也转不动。点图形左上角的 🔒 可以解锁', 'ok'); });
     add('隐藏', run('隐藏', () => () => { for (const o of sel) o.hidden = true; app.sel = []; }, true));
     add('删除', run('删除', () => () => { S.remove(ids(sel)); }, true), 'danger');
     return A;

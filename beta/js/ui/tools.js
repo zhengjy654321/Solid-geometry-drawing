@@ -314,15 +314,14 @@
     async activate(app) {
       const r = await UI.form('球', [{ key: 'r', label: '半径', type: 'number', value: 2 }, { key: 'mode', label: '显示方式', type: 'select', value: 'shaded', options: [{ value: 'shaded', label: '立体（明暗）' }, { value: 'outline', label: '轮廓 + 赤道' }, { value: 'wire', label: '经纬线' }] }]);
       if (!r) return;
-      const wp = app.workPlane();
-      const id = app.change('球', () => {
+      createNew(app, '球', () => {
+        const wp = app.workPlane();
         const c = app.C.addPoint({ kind: 'free', x: wp.center[0], y: wp.center[1], z: wp.center[2] + (app.work.kind === 'xy' ? r.r : 0) }, { name: app.S.freshName('O') });
         c.style.label = true;
         const s = app.C.exec({ op: 'sphere', center: c.id, radius: r.r }).main;
         app.S.map.get(s).style.mode = r.mode;
         return s;
       });
-      if (id) { app.select(id); app.afterTemplate(id); }
     },
   });
   tool({
@@ -330,15 +329,31 @@
     async activate(app) {
       const r = await UI.form('圆（在当前工作面内）', [{ key: 'r', label: '半径', type: 'number', value: 1.5 }]);
       if (!r) return;
-      const wp = app.workPlane();
-      const id = app.change('圆', () => {
+      createNew(app, '圆', () => {
+        const wp = app.workPlane();
         const c = app.C.addPoint({ kind: 'free', x: wp.center[0], y: wp.center[1], z: wp.center[2] }, { name: app.S.freshName('O') });
         c.style.label = true;
         return app.C.exec({ op: 'circle', center: c.id, radius: r.r, normal: wp.n }).main;
       });
-      if (id) { app.select(id); app.afterTemplate(id); }
     },
   });
+
+  /**
+   * 新建一个完整的图形（立体、球、圆……）：画布上已有图形时自成一个图形，放在眼前的空处、单独旋转；
+   * 工作面设在某个看得见的面上时，表示要接着那个图形画。make 返回新对象的 id。
+   */
+  function createNew(app, label, make) {
+    const w = app.work;
+    if (w.kind === 'ref') {
+      app.S.recompute();
+      const b = app.screenBox([].concat(w.ref));
+      if (!b || !app.onScreen(b)) { app.setWork({ kind: 'xy', h: 0 }); UI.toast('原来的工作面不在屏幕里，已换回底面，新图画在眼前的空处', '', 3500); }
+    }
+    const own = app.work.kind !== 'ref' && app.S.objects.length > 0;
+    const id = app.change(label, () => (own ? app.figs.build(make, true).res : make()));
+    if (id) { app.select(id); app.afterTemplate(id, own); }
+    return id;
+  }
 
   /** 模板参数对话框 */
   async function openTemplate(app, key) {
@@ -356,16 +371,11 @@
     if (!r) return;
     const params = {};
     for (const p of t.params) params[p.key] = r[p.key];
-    // 画布上已有图形时，新立体自成一个图形，放在空处、单独旋转；工作面选在某个面上时，表示要接着那个图形画
-    const own = app.work.kind !== 'ref' && app.S.objects.length > 0;
-    const id = app.change(t.label, () => {
-      const cmd = () => app.C.exec({ op: 'solid', shape: key, params, frame: placementFrame(app, t, params) });
-      const res = own ? app.figs.build(cmd, true).res : cmd();
-      if (!own && app.figs.multi) { const f = app.S.figOf(Array.isArray(app.work.ref) ? app.work.ref[0] : app.work.ref); if (f) app.S.map.get(res.main).fig = f; }
+    createNew(app, t.label, () => {
+      const res = app.C.exec({ op: 'solid', shape: key, params, frame: placementFrame(app, t, params) });
       if (r._label) for (const vid of app.S.map.get(res.main).verts) app.S.map.get(vid).style.label = true;
       return res.main;
     });
-    if (id) { app.select(id); app.afterTemplate(id); }
   }
 
   /** 新图形放在哪里：工作面上；若与已有图形重叠则向右平移 */
@@ -442,12 +452,12 @@
 
   // ---------------------------------------------------------------- 选择
   tool({
-    id: 'lassoSel', label: '圈选', desc: '画一个圈，选中圈里的全部对象；圈住整个图形后可以固定到二维', inputs: [],
+    id: 'lassoSel', label: '圈选', desc: '画一个圈，选中圈里的全部对象；圈住整个图形后可以锁定', inputs: [],
     options: [{ key: 'pt', label: '点', type: 'check', def: true }, { key: 'ln', label: '线、圆', type: 'check', def: true }, { key: 'fc', label: '面', type: 'check', def: true }, { key: 'sd', label: '立体、球', type: 'check', def: true }],
   });
   tool({ id: 'selAll', label: '全选', desc: '选中画布上的全部对象', action: true, activate: (app) => { app.ui.setTool('select'); app.select(app.S.objects.filter((o) => !o.hidden && o.v && app.ui.pickable(o.id)).map((o) => o.id)); } });
-  tool({ id: 'pinAll', label: '📌 全部固定到二维', desc: '现有的图形都固定住，之后新画的图单独旋转', action: true, activate: (app) => { if (!app.S.objects.length) return UI.toast('画布上还没有图形'); app.figs.ensure(); app.figs.setPin(app.figs.list.map((f) => f.id), true); UI.toast('已全部固定，旋转时不再转动', 'ok'); } });
-  tool({ id: 'unpinAll', label: '🔓 全部解锁', desc: '固定的图形都恢复成可以旋转的', action: true, activate: (app) => { const l = app.figs.list.filter((f) => f.pin); if (!l.length) return UI.toast('没有固定的图形'); app.figs.setPin(l.map((f) => f.id), false); UI.toast('已全部解锁', 'ok'); } });
+  tool({ id: 'pinAll', label: '🔒 全部锁定', desc: '防误碰：现有的图形都点不中、转不动，之后新画的图不受影响', action: true, activate: (app) => { if (!app.S.objects.length) return UI.toast('画布上还没有图形'); app.figs.ensure(); app.figs.setPin(app.figs.list.map((f) => f.id), true); UI.toast('已全部锁定', 'ok'); } });
+  tool({ id: 'unpinAll', label: '🔓 全部解锁', desc: '锁定的图形都恢复成可以选中、旋转的', action: true, activate: (app) => { const l = app.figs.list.filter((f) => f.pin); if (!l.length) return UI.toast('没有锁定的图形'); app.figs.setPin(l.map((f) => f.id), false); UI.toast('已全部解锁', 'ok'); } });
 
   const ICONS = {
     select: '<path d="M6 3l12 9-6 1 3 7-3 1-3-7-4 4z" fill="currentColor"/>',

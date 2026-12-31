@@ -64,7 +64,7 @@ const shots = process.argv[2];
   await page.click('#side .tabs button[data-tab="ai"]'); assert.ok((await page.textContent('.ai-figs')).includes('ABCD-A1B1C1D1'));
   await ev(() => { const a = SG.app, r = a.figs.build(() => SG.AIPrompt.runAll(a, [{ op: 'solid', shape: 'tetra', a: 2 }])); a.afterChange(); a.ink.ai.placeBeside(r.fig, new Set()); a.figs.setPin(['f1'], true); a.draw(); }); await wait(150);
   const bx = await ev(() => { const F = SG.app.figs; F.settle(); return F.list.map((f) => F.box(f.id)); }); assert.ok(bx[0][2] < bx[1][0] || bx[1][2] < bx[0][0] || bx[0][3] < bx[1][1] || bx[1][3] < bx[0][1], '屏幕满时也不重叠 ' + JSON.stringify(bx));
-  const chips = () => page.locator('.ai-figs button').allTextContents(); let c = await chips(); assert.ok(c.length === 4 && c[0] === '自动' && c[1].includes('📌') && c[2].startsWith('✓ 图2'), c.join('|'));
+  const chips = () => page.locator('.ai-figs button').allTextContents(); let c = await chips(); assert.ok(c.length === 4 && c[0] === '自动' && c[1].includes('🔒') && c[2].startsWith('✓ 图2'), c.join('|'));
   if (shots) await page.screenshot({ path: shots + '/f1.png' });
   const ask = async (t, reply) => { if (reply) await ev((s) => __a.push(s), typeof reply === 'string' ? reply : JSON.stringify(reply)); await page.fill('#pane-ai textarea', t); await page.click('#pane-ai .ai-input .btn.primary'); await page.waitForFunction(() => document.querySelector('#pane-ai .ai-input .btn.primary').textContent === '发送' && !document.querySelector('#pane-ai textarea').value); await wait(); return ev(() => __r[__r.length - 1]); };
   const last = (r) => r.messages[r.messages.length - 1].content;

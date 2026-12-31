@@ -23,7 +23,7 @@
     view: {
       fontSize: 17, lineScale: 1, hiddenMode: 'dashed', gridStep: 1, gridExtent: 5,
       snapGrid: true, snapStep: 0.5, showDots: true, labelNew: false, exportHud: true,
-      axes: false, axisNumbers: false, ground: false, grid3d: false, coords: false, workGrid: true,
+      axes: false, axisNumbers: false, ground: false, grid3d: false, coords: false, workGrid: true, figBox: true, turnAll: false,
     },
   };
   const PROVIDERS = {
@@ -83,8 +83,13 @@
     saveSettings() { UI.LS.set('sg.settings', this.settings); }
 
     // ------------------------------------------------------------ 修改与撤销
-    snapshot() { const j = this.S.toJSON(); if (this.ink) j.inkV = this.ink.version(); return JSON.stringify(j); }
-    restore(snap) { const j = JSON.parse(snap); this.S.load(j); this.markSeen(); this.S.recompute(); if (this.ink && j.inkV != null) this.ink.restore(j.inkV); }
+    snapshot() { this.figs.stash(); const j = this.S.toJSON(); if (this.ink) j.inkV = this.ink.version(); return JSON.stringify(j); }
+    restore(snap) {
+      const j = JSON.parse(snap), views = this.figs.keepViews();
+      this.S.load(j); this.markSeen(); this.S.recompute();
+      if (this.ink && j.inkV != null) this.ink.restore(j.inkV);
+      views();
+    }
     markSeen() { for (const o of this.S.objects) o._seen = true; }
 
     /** 在一个可撤销的步骤中执行 fn；出错则回滚 */
@@ -209,6 +214,7 @@
       return o ? (o.type === 'polygon' ? '平面 ' : '') + this.S.displayName(o) : '底面';
     }
     setWork(w) {
+      if (w.kind === 'ref') this.figs.touch(Array.isArray(w.ref) ? w.ref[0] : w.ref); // 工作面各图形各设各的
       this.work = w;
       this.render();
       this.emit('work');
@@ -235,18 +241,19 @@
       if (this.hover && !hl.has(this.hover)) hl.set(this.hover, 'hover');
       return hl;
     }
-    /** 生成显示列表；固定到二维的图形用各自的相机单独画，不参与点选 */
+    /** 生成显示列表；当前图形以外的图形停在各自的视角，单独画；锁定的不参与点选 */
     buildDL(exportMode, extra) {
       const S = this.S, B = SG.Renderer.build, view = this.viewOptions(exportMode);
-      const pins = S.figs.filter((f) => f.pin);
+      const cur = this.figs.cur(), pins = S.figs.filter((f) => f !== cur);
       if (!pins.length) return B(S, this.cam, view, extra);
-      const sub = (test) => Object.create(S, { objects: { value: S.objects.filter((o) => test(S.figOf(o.id))) } });
+      const sub = (test) => Object.create(S, { objects: { writable: true, value: S.objects.filter((o) => test(S.figOf(o.id))) } });
       const ids = new Set(pins.map((f) => f.id));
       const dl = B(sub((f) => !ids.has(f)), this.cam, view, extra);
       const plain = Object.assign({}, view, { ground: false, grid3d: false, axes: false, workPlane: null });
       for (const f of pins) {
         const d = B(sub((g) => g === f.id), this.figs.camOf(f.id), plain, { hl: extra.hl });
         for (const k of ['bg', 'fills', 'lines', 'marks', 'points', 'labels', 'over']) dl[k] = d[k].concat(dl[k]);
+        if (!f.pin) for (const k of Object.keys(dl.hits)) dl.hits[k] = dl.hits[k].concat(d.hits[k]);
       }
       return dl;
     }
@@ -267,6 +274,7 @@
       if (bd && bd.use()) bd.mapDL(dl);
       SG.Backend.draw(ctx, dl);
       this.dl = dl;
+      this.figs.drawFrames(ctx);
       this.emit('draw');
     }
 
@@ -297,13 +305,39 @@
       this.render();
     }
     /** 用左侧工具画好一个模板后：只有一个图形时适应窗口；多个图形时给新的图形找个空位 */
-    afterTemplate(id) {
+    afterTemplate(id, own) {
       const f = this.figs.multi && this.S.fig(this.S.figOf(id));
-      if (this.figs.list.length < 2) { this.fit(); return; }
-      this.emit('work');
-      const root = this.S.objects.filter((o) => o.fig === (f && f.id));
-      if (f && !f.pin && root.length <= 1) this.ink.ai.placeBeside(f, new Set());
+      if (this.figs.list.length < 2) {
+        if (this.ink.strokes.length) this.ink.keepScreen(() => this.fit(this.ink.ai.freeRect(new Set()))); // 有字迹：放在空处，字迹不动
+        else this.fit();
+        return;
+      }
+      if (own && f) { this.ink.ai.placeBeside(f, new Set()); this.figs.flash(f.id); } else this.reveal([id]);
       this.render();
+    }
+    /** 对象在屏幕上的范围 */
+    screenBox(ids) {
+      const b = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const o of ids.map((i) => this.S.map.get(i))) {
+        if (!o || !o.v || o.err) continue;
+        const cam = this.figs.camOf(o.id);
+        for (const p of this.ui.samples(o)) { const s = cam.project(p); b[0] = Math.min(b[0], s[0]); b[1] = Math.min(b[1], s[1]); b[2] = Math.max(b[2], s[0]); b[3] = Math.max(b[3], s[1]); }
+      }
+      return isFinite(b[0]) ? b : null;
+    }
+    /** 对象（的中心）在屏幕里看得见吗 */
+    onScreen(b) { const x = (b[0] + b[2]) / 2, y = (b[1] + b[3]) / 2; return x > 10 && y > 10 && x < this.canvas.clientWidth - 10 && y < this.canvas.clientHeight - 10; }
+    /** 对象在屏幕外时，把画面移过去 */
+    reveal(ids) {
+      this.figs.settle();
+      const b = this.screenBox(ids);
+      if (!b || this.onScreen(b)) return;
+      this.cam.panX += this.canvas.clientWidth / 2 - (b[0] + b[2]) / 2;
+      this.cam.panY += this.canvas.clientHeight / 2 - (b[1] + b[3]) / 2;
+      const f = this.S.figOf(ids[0]);
+      if (f) this.figs.flash(f);
+      this.render();
+      this.autosave();
     }
     /** 根据场景内容调整视野 */
     fit(rect) {
@@ -351,13 +385,17 @@
     }
     /** 按角度旋转视角：dAz 绕竖直轴（正值 = 图形向左转），dEl 俯仰（正值 = 看到更多顶面） */
     rotateView(dAz, dEl) {
-      const cam = this.cam;
-      if (cam.mode === 'oblique') cam.yaw -= dAz;
-      else {
-        cam.az += dAz;
-        cam.el = this.fixEl(cam.el + (dEl || 0));
-      }
-      cam.az = ((cam.az % 360) + 540) % 360 - 180;
+      if (!this.figs.turnable()) return;
+      const cam = this.cam, now = Date.now(), all = this.figs.others();
+      if (now - (this._turnT || 0) > 700) this.figs.flash(all.map((f) => f.id).concat((this.figs.cur() || {}).id || [])); // 开始转：闪一下，看清转的是哪个
+      this._turnT = now;
+      const turn = (p) => {
+        if (p.mode === 'oblique') p.yaw -= dAz;
+        else { p.az = (((p.az + dAz) % 360) + 540) % 360 - 180; p.el = this.fixEl(p.el + (dEl || 0)); }
+        return p;
+      };
+      turn(cam);
+      for (const f of all) f.view = turn(Object.assign({}, f.view));
       cam.update();
       this.render();
       this.emit('camera');
@@ -365,10 +403,12 @@
     }
     /** 直接设置视角（不改变缩放与位置） */
     setAngles(az, el) {
+      if (!this.figs.turnable()) return;
       const cam = this.cam;
       if (cam.mode === 'oblique') { cam.mode = 'ortho'; this.emit('viewmode'); }
-      if (az != null) cam.az = ((az % 360) + 540) % 360 - 180;
-      if (el != null) cam.el = this.fixEl(el);
+      const set = (p) => { if (az != null) p.az = ((az % 360) + 540) % 360 - 180; if (el != null) p.el = this.fixEl(el); return p; };
+      set(cam);
+      for (const f of this.figs.others()) f.view = set(Object.assign({}, f.view, { mode: 'ortho' }));
       cam.update();
       this.render();
       this.emit('camera');
@@ -380,6 +420,8 @@
      * 切换时保持画面不动，只改变之后旋转所参照的"地面"。
      */
     setViewBase(ref) {
+      if (ref != null) this.figs.touch(Array.isArray(ref) ? ref[0] : ref); // 基准面各图形各设各的
+      if (!this.figs.turnable()) return;
       const cam = this.cam;
       let base = null;
       if (ref != null) {
@@ -411,11 +453,13 @@
     viewBaseLabel() { return this.cam.base ? this.cam.base.label || '自定义平面' : '底面 xOy'; }
 
     setView(az, el) {
+      if (!this.figs.turnable()) return;
+      for (const f of this.figs.others()) f.view = { mode: 'ortho', az, el, yaw: 0, base: null };
       this.cam.mode = 'ortho';
       if (this.cam.base) { this.cam.base = null; this.emit('viewbase'); }
       this.cam.az = az; this.cam.el = el;
       this.cam.update();
-      this.fit();
+      if (this.figs.list.length < 2) this.fit(); else { this.figs.flash(); this.autosave(); }
       this.emit('viewmode');
     }
 
@@ -497,6 +541,7 @@
     }
 
     fileData() {
+      this.figs.stash();
       return { scene: this.S.toJSON(), cam: this.cam.toJSON(), work: this.work, problem: this.problemJSON(), controls: this.controls, hud: this.hud, ink: this.ink ? this.ink.toJSON() : undefined };
     }
     /** 文件名（不含扩展名）：上次保存时填的名称，否则用题目标题 */
@@ -520,10 +565,9 @@
         this.markSeen();
         this.S.recompute();
         if (data.cam) this.cam.load(data.cam);
-        const fixed = this.figs.repair();
-        if (fixed) UI.toast('已把误归在一起的图形拆开，现在各转各的', 'ok');
-        if (this.ink) this.ink.load(data.ink);
         this.work = data.work || { kind: 'xy', h: 0 };
+        if (this.figs.adopt() && this.figs.repair()) UI.toast('已把误归在一起的图形拆开，现在各转各的', 'ok');
+        if (this.ink) this.ink.load(data.ink);
         this.controls = Array.isArray(data.controls) ? data.controls : [];
         this.hud = data.hud && Array.isArray(data.hud.items) ? data.hud : { items: [] };
         this.setProblem(data.problem || null, true);

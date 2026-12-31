@@ -121,6 +121,20 @@
       this.scale = Math.max(5, Math.min(this.scale, 400));
     }
 
+    /** 视角（不含缩放、平移） */
+    pose() { return { mode: this.mode, az: this.az, el: this.el, yaw: this.yaw, base: this.base }; }
+    setPose(p) { this.mode = p.mode; this.az = p.az; this.el = p.el; this.yaw = p.yaw; this.base = p.base || null; this.update(); }
+    static of(p) { const c = new Camera(); c.setPose(p); return c; }
+    /** 由屏幕的右、上方向和视线方向求视角（旧文件里固定的图形只记了方向） */
+    static poseOf({ a1, a2, F }) {
+      const c = new Camera(), ok = () => V.dist(c.a1, a1) + V.dist(c.a2, a2) < 1e-6;
+      Object.assign(c, c.anglesFor(F, a1)); c.update();
+      if (ok()) return c.pose();
+      c.mode = 'oblique'; c.yaw = ((Math.atan2(1, -0.5 * Math.SQRT1_2) - Math.atan2(a1[1], a1[0])) * 180) / Math.PI; c.update();
+      if (ok()) return c.pose();
+      c.mode = 'ortho'; c.yaw = 0; c.az = 0; c.el = 0; c.base = { e1: F, e2: a1, n: a2, label: '原来的画面' }; c.update();
+      return c.pose();
+    }
     toJSON() { return { az: this.az, el: this.el, mode: this.mode, yaw: this.yaw, scale: this.scale, target: this.target, panX: this.panX, panY: this.panY, base: this.base }; }
     load(j) { this.base = null; Object.assign(this, j); this.update(); }
   }

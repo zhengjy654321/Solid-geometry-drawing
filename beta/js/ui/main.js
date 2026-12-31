@@ -128,7 +128,7 @@
     }
     const wp = h('div', { class: 'opt wp dropdown' },
       h('span', { style: { color: '#6b7785' } }, '工作面：'),
-      h('button', { class: 'dd-toggle', style: { border: 'none' } }, app.workPlaneLabel() + ' ▾'),
+      h('button', { class: 'dd-toggle', style: { border: 'none' } }, app.figs.tag() + app.workPlaneLabel() + ' ▾'),
       h('div', { class: 'dd-menu', style: { right: 0, left: 'auto' } }, workButtons()),
       // 工作面不是默认底面时会显示参考网格，这里可以直接开关（与"显示 → 工作面网格"是同一个设置）
       app.work.kind === 'xy' && !app.work.h ? null : h('button', { class: 'wgrid' + (app.view.workGrid ? ' on' : ''), title: '显示 / 隐藏工作面的参考网格（只影响显示，不影响画图）', onclick: () => { app.view.workGrid = !app.view.workGrid; app.saveSettings(); buildChecks(); buildToolOpts(); app.render(); } }, '网格：' + (app.view.workGrid ? '开' : '关')));
@@ -139,7 +139,7 @@
   const checks = document.getElementById('viewChecks');
   function buildChecks() {
     checks.innerHTML = '';
-    const items = [['axes', '坐标轴'], ['axisNumbers', '坐标轴刻度数字'], ['ground', '底面网格'], ['grid3d', '立体网格（三个坐标面）'], ['coords', '显示点的坐标'], ['workGrid', '工作面网格'], ['showDots', '顶点圆点']];
+    const items = [['axes', '坐标轴'], ['axisNumbers', '坐标轴刻度数字'], ['ground', '底面网格'], ['grid3d', '立体网格（三个坐标面）'], ['coords', '显示点的坐标'], ['workGrid', '工作面网格'], ['figBox', '图形外框（选中、旋转时闪一下）'], ['showDots', '顶点圆点']];
     for (const [k, label] of items) {
       checks.appendChild(h('label', null, h('input', { type: 'checkbox', checked: app.view[k] !== false && !!app.view[k], onchange: (e) => { app.view[k] = e.target.checked; app.saveSettings(); if (k === 'workGrid') buildToolOpts(); app.render(); } }), label));
     }
@@ -173,10 +173,11 @@
     viewSide: () => app.setView(90, 0),
     viewTop: () => app.setView(0, 89.9),
     viewOblique: () => {
+      if (!app.figs.turnable()) return;
       app.cam.mode = app.cam.mode === 'oblique' ? 'ortho' : 'oblique';
       app.cam.yaw = 0;
       app.cam.update();
-      app.fit();
+      if (app.figs.list.length < 2) app.fit(); else { app.figs.flash(); app.autosave(); }
       app.emit('viewmode');
     },
     fit: () => app.fit(),
@@ -261,6 +262,8 @@
   app.on('ink', () => welcome());
   app.on('picks', () => buildToolOpts());
   app.on('work', () => buildToolOpts());
+  let figKey = '';
+  app.on('change', () => { const k = app.figs.tag(); if (k !== figKey) { figKey = k; buildToolOpts(); } });
   app.on('viewmode', () => document.getElementById('btnOblique').classList.toggle('on', app.cam.mode === 'oblique'));
   app.on('measureCreated', (id) => { switchTab('measures'); app.select(id); });
   app.on('openProblemTab', () => { setPanel(true); switchTab('problem'); });
@@ -309,6 +312,8 @@
         <li><b>消隐</b>：立体的面会遮挡后面的线，被挡住的部分自动画成虚线；自己用点搭的立体可选中顶点后"生成多面体"获得虚实效果。</li>
         <li><b>导出</b>：PNG / SVG（矢量，适合插入 Word）/ 复制到剪贴板。"斜二测"按钮切换为教材的斜二测画法。</li>
       </ul>
+      <h4>多个图形放在一起</h4>
+      <p>手放在哪个图形上（或附近）拖，就只转那个，其他的停在原来的角度；从空白处拖，转的是最近用过的那个，会有淡框闪一下。每个图形各有自己的角度、工作面和视角基准面，互不影响。选中一个点，点"设为旋转中心"，图形就绕它转。左侧工具画的新立体自成一个图形，放在眼前的空处；工作面设在某个面上时，会接着那个图形画。选中几个图形后可以"合成一个图形"，反过来也可以"单独成一个图形"。想让它们一起转，在右下角"视角"里勾选"全部图形一起转"。</p>
       <h4>从题目新建</h4>
       <p>顶栏"新建" → "从题目新建"：粘贴题目文字，或上传 / 粘贴题目截图（含示意图）。AI 识别后会让你确认、修改题目信息（数据、动点、题目要求等），提交后自动画图，并在右侧"题目"标签页生成本题专属的控制面板：动点滑块、AI 设计的演示按钮（播放动点运动、跳到最值位置、作辅助线……）、"与原图同视角"按钮。题目求最值时，AI 与程序会各算一次并显示是否一致；不一致时可"一键检查问题"让 AI 找出原因并修正。识别和画图可以分别选用不同的模型和思考强度。</p>
       <h4>文字与左上角面板</h4>
@@ -316,7 +321,7 @@
       <h4>画笔</h4>
       <p>左侧"画笔"：单指或笔直接书写，双指缩放、平移，笔迹会跟着走。讲完一题，点"移动"（M）把画面往上推，接着抄下一题就行，两道题的图各转各的。想旋转图形或选对象时，点工具条上的"选择"（V），再点"笔"（B）继续写。打开"跟随图形"后，写下的笔记会挂在附近的点或面上，跟着图形一起转；关闭时固定在屏幕上。"圈选"只会选中笔记，圈住后可以拖动、复制、删除、改颜色、开关跟随，或用"改挂到…"换一个点。橡皮有整笔擦、局部擦、圈选擦三种。<b>AI 笔</b>（A）：手写作图要求（如"过 A 作 BC 的垂线"），或手抄一道题，点"✦ 合成图形"，AI 认字后直接画出来；合成过的默认不重发，也可以圈选重发或全部重发。需要先在设置中填好 API Key。笔记随文件一起保存，导出图片时可以选择带不带。</p>
       <h4>黑板模式</h4>
-      <p>顶栏"⛶ 黑板"：全屏、深绿板面、白色线条，画笔工具条直接显示在下方，适合大屏讲课。所有颜色会自动调到看得清，退出后恢复原色；右边缘的一条标签（属性、对象、度量、题目、控件、AI）点开就是对应的面板，✕ 收起；其余功能都在右上角"☰ 菜单"里。"⚙ 板面"可以换板面颜色、线条粗细、字母大小。<b>固定图形</b>：用"圈选"圈住（或点一下）一个图形，点"📌 固定到二维"，之后旋转别的图形时它不动，只能平移；点它左上角的 📌 解锁。"圈选"圈住普通笔写的字，还可以"转为 AI 笔"。</p>
+      <p>顶栏"⛶ 黑板"：全屏、深绿板面、白色线条，画笔工具条直接显示在下方，适合大屏讲课。所有颜色会自动调到看得清，退出后恢复原色；右边缘的一条标签（属性、对象、度量、题目、控件、AI）点开就是对应的面板，✕ 收起；其余功能都在右上角"☰ 菜单"里。"⚙ 板面"可以换板面颜色、线条粗细、字母大小。<b>锁定图形</b>：讲完的题用"圈选"圈住（或点一下），点"🔒 锁定"，之后点不中、也转不动，防止误碰；点它左上角的 🔒 解锁。"圈选"圈住普通笔写的字，还可以"转为 AI 笔"。</p>
       <h4>AI 助手</h4>
       <p>在"设置"中填好 API Key（默认 DeepSeek），在右侧"AI 助手"中选择模式：<b>作图</b>——用文字描述作图要求，例如"过 BD 作与底面成 60° 的平面""做一个滑动条控制 E 的位置"，AI 返回的作图指令会被直接画出（控件放到"控制"标签页），不满意可撤销；<b>对话</b>——和 AI 讨论题目，AI 能看到当前图形但不会作图。勾选"附带当前题目"会把题目信息一并发送。"新对话"开始新的对话，"记录"中可以切换、删除以前的对话。</p>
       <h4>快捷键</h4>

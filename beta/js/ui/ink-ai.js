@@ -75,7 +75,7 @@
       const ink = this.ink, app = this.app, figs = app.figs;
       // 并排多个图形时，图2 只画要求所针对的那个
       const cam = figs.multi ? figs.camOf(figs.cur().id) : app.cam;
-      const S = figs.multi ? Object.create(app.S, { objects: { value: figs.objects(figs.cur().id) } }) : app.S;
+      const S = figs.multi ? Object.create(app.S, { objects: { writable: true, value: figs.objects(figs.cur().id) } }) : app.S;
       ink.settle();
       const ub = SG.Ink.unionAll, sb = this.union(list);
       const strokes = (ctx) => list.forEach((s) => ink.stroke(ctx, s));
@@ -111,7 +111,7 @@
       const ids = new Set(list.map((s) => s.id));
       ink.settle();
       const figs = app.figs;
-      if (figs.multi) figs.active = figs.nearest(this.union(list)) || figs.active; // 要求是写给最近的那个图形的
+      if (figs.multi) figs.setCur(figs.nearest(this.union(list))); // 要求是写给最近的那个图形的
       const im = this.images(list);
       const P = SG.AIPrompt;
       const ask = (fix ? '用户已把手写内容改正为下面的文字，以此为准（图片仅供参考位置）：\n' + fix : '作图要求写在图片中，请认出来并完成。') + (im.note ? '\n\n' + im.note : '');
@@ -187,7 +187,7 @@
       const isNew = !S.objects.length || data.mode === 'new';
       const beside = isNew && S.objects.length > 0;
       if (run.ink !== ink.epoch0) throw Object.assign(new Error('画布已换成别的文件'), { cancelled: true });
-      if (run.fig) app.figs.active = run.fig;
+      if (run.fig) app.figs.setCur(run.fig);
       const snap = app.snapshot();
       let fig = null;
       try {
@@ -243,7 +243,20 @@
       const w = Math.max(b[2] - b[0], 1) / k, hh = Math.max(b[3] - b[1], 1) / k;
       const off = [((b[0] + b[2]) / 2 - c[0]) / k, ((b[1] + b[3]) / 2 - c[1]) / k];
       const most = Math.min((rect.w - 50) / w, (rect.h - 44) / hh), least = Math.min(most, 170 / Math.max(w, hh));
-      const k1 = Math.min(most, Math.max(k, least));
+      let k1 = Math.min(most, Math.max(k, least));
+      // 放大会连带其他图形一起变大（各绕自己的中心）：不能因此压到新图，它们之间不能互相压到，也不能撑出屏幕
+      const st = app.canvas, W = st.clientWidth, H = st.clientHeight, floor = Math.min(most, 56 / Math.max(w, hh));
+      const others = app.figs.centers().filter(([id]) => id !== fig.id).map(([id, p]) => [p, app.figs.box(id)]).filter(([, x]) => x);
+      const lap = (a, c) => a[0] < c[2] && a[2] > c[0] && a[1] < c[3] && a[3] > c[1];
+      const grow = ([p, x], r) => [p[0] + (x[0] - p[0]) * r, p[1] + (x[1] - p[1]) * r, p[0] + (x[2] - p[0]) * r, p[1] + (x[3] - p[1]) * r];
+      const bad = (z) => others.some((o, i) => {
+        const x = o[1], g = grow(o, z / k);
+        const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2, u = (w * z) / 2 + 12, v = (hh * z) / 2 + 12;
+        const hit = lap(g, [cx - u, cy - v, cx + u, cy + v]) || others.some((q, j) => j > i && !lap(x, q[1]) && lap(g, grow(q, z / k)));
+        const inside = x[0] >= 0 && x[1] >= 0 && x[2] <= W && x[3] <= H;
+        return hit || (inside && (g[0] < 0 || g[1] < 0 || g[2] > W || g[3] > H));
+      });
+      while (k1 > k && k1 > floor && bad(k1)) k1 = Math.max(k, floor, k1 * 0.93);
       if (Math.abs(k1 - k) > 1e-9) ink.keepScreen(() => { cam.scale = k1; });
       app.figs.keep([[fig.id, [rect.x + rect.w / 2 - off[0] * k1, rect.y + rect.h / 2 - off[1] * k1]]]);
       S.recompute();

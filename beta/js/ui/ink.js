@@ -72,7 +72,7 @@
       this.target = app.cam.target;
       this.seq = 0;
       this.sel = new Set();
-      this.figSel = [];          // 圈中的图形（可固定到二维、整体平移）
+      this.figSel = [];          // 圈中的图形（可锁定、整体平移）
       this.epoch = 0;            // 每次"保持字迹不动地换视角"后加一；撤销跨过它时连视角一起恢复
       this.epochs = [{}];
       this.epoch0 = 0;           // 换文件的次数
@@ -218,7 +218,7 @@
     }
     faceAnchor(id, x, y) {
       try {
-        const pl = this.app.S.ctx.plane(id), q = this.cam.rayPlane(x, y, pl);
+        const pl = this.app.S.ctx.plane(id), q = this.app.figs.camOf(id).rayPlane(x, y, pl);
         if (!q) return null;
         const w = V.sub(q, pl.o);
         return { id, u: V.dot(w, pl.u), v: V.dot(w, pl.v) };
@@ -371,7 +371,7 @@
       }
     }
 
-    /** 固定的图形左上角显示 📌，点一下解锁 */
+    /** 锁定的图形左上角显示 🔒，点一下解锁 */
     syncPins() {
       const figs = this.app.figs, live = new Set();
       for (const f of figs.list) {
@@ -380,7 +380,7 @@
         live.add(f.id);
         let e = this.pins.get(f.id);
         if (!e) {
-          e = h('button', { class: 'figpin', title: '已固定到二维。点一下解锁，恢复成可以旋转的图形', onclick: () => { figs.setPin([f.id], false); UI.toast('已解锁，又可以旋转了', 'ok'); } }, '📌');
+          e = h('button', { class: 'figpin', title: '已锁定：点不中，也转不动。点一下解锁', onclick: () => { figs.setPin([f.id], false); UI.toast('已解锁', 'ok'); } }, '🔒');
           this.cv.parentElement.insertBefore(e, this.cv);
           this.pins.set(f.id, e);
         }
@@ -476,8 +476,8 @@
         if (fs.length) {
           const all = fs.every((f) => f.pin);
           add(h('span', { class: 'tip' }, '图形 ' + fs.map((f) => figs.name(f.id)).join('、')),
-            B(all ? '🔓 解锁（恢复三维）' : '📌 固定到二维', false, () => { figs.setPin(fs.map((f) => f.id), !all); this.syncBar(); this.schedule(); UI.toast(all ? '已解锁，又可以旋转了' : '已固定：以后旋转时它不动，只能平移', 'ok'); },
-              all ? '重新变回可以旋转的立体图形' : '像字迹一样贴在板面上：旋转别的图形时它不动，只能平移、缩放', all ? '' : 'pin'));
+            B(all ? '🔓 解锁' : '🔒 锁定', false, () => { figs.setPin(fs.map((f) => f.id), !all); this.syncBar(); this.schedule(); UI.toast(all ? '已解锁' : '已锁定：点不中，也转不动', 'ok'); },
+              all ? '恢复成可以选中、旋转的图形' : '防误碰：锁定后点不中，也转不动，仍可圈住平移', all ? '' : 'pin'));
           if (sel.length) add(sep());
         }
         if (!sel.length && !fs.length) add(h('span', { class: 'tip' }, '圈住字迹或图形；也可以直接点一下。选中后可以拖动'));
@@ -671,7 +671,7 @@
           this.touches.set(e.pointerId, [x, y]);
           if (this.touches.size === 2) { this.cancel(); this.pinch = pinchState(); this.schedule(); return; }
           if (this.touches.size > 2 || (this.penSeen && !this.o.finger && this.o.tool !== 'pan')) return;
-        } else if (e.button === 1 || e.button === 2) { this.rot = { x, y, pan: e.button === 1 || e.shiftKey }; return; }
+        } else if (e.button === 1 || e.button === 2) { this.rot = { x, y, pan: e.button === 1 || e.shiftKey, go: false }; return; }
         if (this.g) return;
         this.touches.forEach((v, id) => { if (id !== e.pointerId) this.touches.delete(id); });
         this.pinch = null;
@@ -691,6 +691,7 @@
         }
         if (this.rot && e.pointerType !== 'touch') {
           const dx = x - this.rot.x, dy = y - this.rot.y;
+          if (!this.rot.pan && !this.rot.go) { this.rot.go = true; this.app.figs.focus(this.rot.x, this.rot.y); }
           if (this.rot.pan) { cam().panX += dx; cam().panY += dy; this.app.render(); } else this.app.rotateView(-dx * 0.4, dy * 0.4);
           this.rot.x = x; this.rot.y = y;
           return;

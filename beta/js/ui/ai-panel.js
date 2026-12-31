@@ -167,7 +167,7 @@
       if (!F.multi || F.list.length < 2) { row.append(h('span', { class: 'one' }, (F.multi ? F.name(F.list[0].id) : F.nameOf(S.objects)))); return; }
       const chip = (label, active, title, fn) => h('button', { class: active ? 'on' : '', title, onclick: fn }, label);
       row.append(chip('自动', !this.targets, '跟着你最近操作的图形走', () => { this.targets = null; this.flashFigs(this.figIds()); this.syncFigs(); }));
-      F.list.forEach((f, i) => row.append(chip((on.includes(f.id) ? '✓ ' : '') + '图' + (i + 1) + ' ' + F.name(f.id) + (f.pin ? ' 📌' : ''), on.includes(f.id), '点一下选上 / 去掉，可以选多个', () => {
+      F.list.forEach((f, i) => row.append(chip((on.includes(f.id) ? '✓ ' : '') + '图' + (i + 1) + ' ' + F.name(f.id) + (f.pin ? ' 🔒' : ''), on.includes(f.id), '点一下选上 / 去掉，可以选多个', () => {
         const t = new Set(this.targets || []);
         if (t.has(f.id)) t.delete(f.id); else t.add(f.id);
         this.targets = t.size ? S.figs.filter((x) => t.has(x.id)).map((x) => x.id) : null;
