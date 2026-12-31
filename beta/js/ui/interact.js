@@ -1108,6 +1108,7 @@
         this.updateStatus();
         return;
       }
+      this.app.fresh = null; // 自己点中的，不算"刚建好自动选中"
       this.app.select(list[0], add);
       if (list.length > 1 && this.app.sel.includes(list[0])) this.setLayer({ mode: 'select', x, y, list, idx: 0 });
       else this.setLayer({ mode: 'select', x, y, list: [list[0]], idx: 0 });

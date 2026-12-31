@@ -1,5 +1,5 @@
 /*
- * 模型下拉选择：DeepSeek 可选 Flash / Pro；MiniMax 只有 M4；其他接口列出设置中的模型；最后一项"自定义…"可手动输入。
+ * 模型下拉选择：列出所有已添加密钥的模型（DeepSeek：Flash / Pro；MiniMax：M4；其他接口：添加密钥时填写的模型名）。
  */
 (function (SG) {
   'use strict';
@@ -22,8 +22,6 @@
     minimaxqw: { list: [['MiniMax/MiniMax-M4', 'M4（支持看图）']], fixed: true, always: true, efforts: E5 },
   };
   const caps = (p) => CAPS[p] || { efforts: E3 };
-  /** 换成该接口有的模型 */
-  const modelFor = (p, m) => { const c = caps(p); return c.fixed && !c.list.some(([v]) => v === m) ? c.list[0][0] : m; };
   /** 换成该接口有的思考强度 */
   function effortFor(p, e) {
     const l = caps(p).efforts.map(([v]) => v);
@@ -31,44 +29,28 @@
   }
 
   /**
-   * opts: { provider: () => 'deepseek'|..., known: () => [模型名], flashOnly: bool, onChange }
-   * 返回 { el, get(), set(v), setFlashOnly(b) }
+   * 模型下拉：列出全部密钥能用的模型，密钥有增减时自动更新。opts: { see: 只列能看图的, onChange }
+   * 返回 { el, get(), set(v), setSee(b), info() }
    */
-  function select(value, opts) {
+  function select(app, value, opts) {
     opts = opts || {};
-    const sel = h('select', { class: 'model-sel' });
-    const inp = h('input', { type: 'text', class: 'model-custom', placeholder: '模型名称' });
-    const el = h('span', { class: 'model-pick' }, sel, inp);
-    let flashOnly = !!opts.flashOnly;
-    let cur = value || '';
-    const provider = () => (opts.provider ? opts.provider() : 'deepseek');
+    const ai = app.settings.ai, el = h('select', { class: 'model-sel' });
+    let see = !!opts.see, cur = value || '';
+    const info = () => SG.Keys.pick(ai, cur, see);
     const build = () => {
-      const c = caps(provider()), flash = provider() === 'deepseek' && flashOnly;
-      const list = c.list ? c.list.filter(([v]) => !flash || v === 'deepseek-flash')
-        : Array.from(new Set(((opts.known && opts.known()) || []).filter(Boolean))).map((m) => [m, m]);
-      cur = modelFor(provider(), cur);
-      sel.innerHTML = '';
-      for (const [v, l] of list) sel.appendChild(h('option', { value: v }, l));
-      if (!flash && !c.fixed) sel.appendChild(h('option', { value: '__custom' }, '自定义…'));
-      if (list.some(([v]) => v === cur)) { sel.value = cur; inp.style.display = 'none'; }
-      else if (flash) { sel.value = 'deepseek-flash'; cur = 'deepseek-flash'; inp.style.display = 'none'; }
-      else { sel.value = '__custom'; inp.value = cur; inp.style.display = ''; }
+      el.innerHTML = '';
+      for (const o of SG.Keys.options(ai, see)) el.appendChild(h('option', { value: o.ref }, o.label));
+      const f = info();
+      el.value = f ? f.ref : '';
     };
-    sel.addEventListener('change', () => {
-      if (sel.value === '__custom') { inp.style.display = ''; inp.value = cur; inp.focus(); }
-      else { inp.style.display = 'none'; cur = sel.value; }
-      if (/-Highspeed$/.test(sel.value)) UI.toast('极速版的价格是普通版的 2 倍（输出速度约快 2~3 倍）', '', 5000);
+    el.addEventListener('change', () => {
+      cur = el.value;
+      if (/-Highspeed/.test(cur)) UI.toast('极速版的价格是普通版的 2 倍（输出速度约快 2~3 倍）', '', 5000);
       if (opts.onChange) opts.onChange();
     });
-    inp.addEventListener('input', () => { cur = inp.value.trim(); if (opts.onChange) opts.onChange(); });
+    app.on('settings', () => { build(); if (opts.onList) opts.onList(); });
     build();
-    return {
-      el,
-      get: () => (sel.value === '__custom' ? inp.value.trim() : sel.value),
-      set: (v) => { cur = v || ''; build(); },
-      setFlashOnly: (b) => { flashOnly = !!b; cur = flashOnly ? 'deepseek-flash' : cur; build(); },
-      rebuild: build,
-    };
+    return { el: h('span', { class: 'model-pick' }, el), get: () => el.value, info, set: (v) => { cur = v || ''; build(); }, setSee: (b) => { see = !!b; build(); } };
   }
 
   /** 思考强度下拉：返回 select 元素；setProvider(接口, 强度) 换成该接口的档位 */
@@ -84,12 +66,5 @@
     return sel;
   }
 
-  /** 设置中的已知模型 */
-  function known(app) {
-    const ai = app.settings.ai;
-    const p = ai.problem || {};
-    return [ai.modelFast, ai.modelThink, p.rec && p.rec.model, p.gen && p.gen.model, p.check && p.check.model];
-  }
-
-  SG.ModelUI = { select, known, effortSelect, caps, modelFor, effortFor, DS };
+  SG.ModelUI = { select, effortSelect, caps, effortFor };
 })(globalThis.SG = globalThis.SG || {});

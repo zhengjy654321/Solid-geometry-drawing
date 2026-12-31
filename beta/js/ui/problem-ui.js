@@ -19,11 +19,12 @@
       app.saveSettings();
     }
     const d = (ai.problem && ai.problem[step]) || {};
-    const ds = ai.provider === 'deepseek', M = SG.ModelUI;
+    const M = SG.ModelUI, K = SG.Keys, ds = !K.has(ai) || K.list(ai).some((k) => k.provider === 'deepseek');
+    const f = K.pick(ai, d.model || (ds ? (step === 'rec' ? 'deepseek-flash' : 'deepseek-v4-pro') : step === 'rec' ? ai.modelFast : ai.modelThink));
     return {
-      model: M.modelFor(ai.provider, d.model || (ds ? (step === 'rec' ? 'deepseek-flash' : 'deepseek-v4-pro') : step === 'rec' ? ai.modelFast : ai.modelThink)),
-      think: M.caps(ai.provider).always || (d.think != null ? d.think : step !== 'rec'),
-      effort: M.effortFor(ai.provider, d.effort || 'high'),
+      model: f ? f.ref : '',
+      think: !!(f && M.caps(f.provider).always) || (d.think != null ? d.think : step !== 'rec'),
+      effort: d.effort || 'high',
     };
   }
   function saveStep(app, step, v) {
@@ -32,24 +33,29 @@
     app.saveSettings();
   }
   /** 模型 / 思考 / 思考强度 选择行 */
-  function modelRow(app, step, title, flashOnly) {
-    const d = stepDefaults(app, step);
-    const ds = app.settings.ai.provider === 'deepseek';
-    const model = SG.ModelUI.select(d.model, { provider: () => app.settings.ai.provider, known: () => SG.ModelUI.known(app), flashOnly: flashOnly && ds });
+  function modelRow(app, step, title, see) {
+    const d = stepDefaults(app, step), M = SG.ModelUI;
+    const model = M.select(app, d.model, { see, onChange: () => sync(), onList: () => sync() });
     const think = h('select', null, h('option', { value: '0', selected: !d.think }, '关闭思考'), h('option', { value: '1', selected: !!d.think }, '开启思考'));
-    if (SG.ModelUI.caps(app.settings.ai.provider).always) { think.disabled = true; think.title = '这个模型始终思考，不能关闭'; }
-    const effort = SG.ModelUI.effortSelect(app.settings.ai.provider, d.effort);
-    const sync = () => { effort.disabled = think.value !== '1'; effort.title = effort.disabled ? '开启思考后才能选择思考强度' : '思考强度：越高想得越久、越仔细，也更慢、更贵'; };
-    think.addEventListener('change', sync);
+    let want = d.think, eff = d.effort;
+    const prov = () => (model.info() || {}).provider;
+    const effort = M.effortSelect(prov(), d.effort, (v) => { eff = v; });
+    const sync = () => {
+      const always = !!M.caps(prov()).always;
+      think.value = always || want ? '1' : '0';
+      think.disabled = always;
+      think.title = always ? '这个模型始终思考，不能关闭' : '';
+      effort.setProvider(prov(), eff);
+      effort.disabled = think.value !== '1';
+      effort.title = effort.disabled ? '开启思考后才能选择思考强度' : '思考强度：越高想得越久、越仔细，也更慢、更贵';
+    };
+    think.addEventListener('change', () => { want = think.value === '1'; sync(); });
     sync();
     const el = h('div', { class: 'pb-model-row' }, h('span', { class: 'pb-lbl' }, title), model.el, think, effort);
-    return { el, get: () => ({ model: model.get(), think: think.value === '1', effort: effort.value }), setFlashOnly: (b) => ds && model.setFlashOnly(b) };
+    return { el, get: () => ({ model: model.get(), think: think.value === '1', effort: effort.value }), setSee: (b) => { model.setSee(b); sync(); } };
   }
   async function callAI(app, messages, opt, onDelta, signal) {
-    const ai = app.settings.ai;
-    if (!ai.apiKey) throw new Error('请先在"设置"中填写 API Key');
-    if (!opt.model) throw new Error('请填写模型名称');
-    return SG.AIClient.chat({ baseUrl: ai.baseUrl, apiKey: ai.apiKey, provider: ai.provider, model: opt.model, think: opt.think, effort: opt.effort, messages, signal, onDelta });
+    return SG.Keys.chat(app, opt.model, { think: opt.think, effort: opt.effort, messages, signal, onDelta });
   }
   /** 进度显示区：状态 + 可折叠的思考过程 */
   function progressBox() {
@@ -153,7 +159,7 @@
       const file = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden' });
       file.addEventListener('change', () => { this.addFiles(Array.from(file.files)); file.value = ''; });
       this.thumbs = h('div', { class: 'pb-thumbs' });
-      this.dropZone = h('div', { class: 'pb-drop', onclick: () => file.click() }, '📷 点击选择图片，或把图片拖到这里，或直接 Ctrl+V 粘贴截图', h('div', { class: 'note' }, '可以上传题目截图 / 照片（含示意图）。DeepSeek 只有 Flash 支持看图，所以带图片时识别固定使用 Flash；纯文字时也可选 Pro。'));
+      this.dropZone = h('div', { class: 'pb-drop', onclick: () => file.click() }, '📷 点击选择图片，或把图片拖到这里，或直接 Ctrl+V 粘贴截图', h('div', { class: 'note' }, '可以上传题目截图 / 照片（含示意图）。带图片时，下面只列出能看图的模型（DeepSeek Flash、MiniMax M4 等）；纯文字时也可选 DeepSeek Pro。'));
       this.dropZone.addEventListener('dragover', (e) => { e.preventDefault(); this.dropZone.classList.add('over'); });
       this.dropZone.addEventListener('dragleave', () => this.dropZone.classList.remove('over'));
       this.dropZone.addEventListener('drop', (e) => { e.preventDefault(); this.dropZone.classList.remove('over'); this.addFiles(Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'))); });
@@ -176,7 +182,7 @@
       this.renderThumbs();
     }
     renderThumbs() {
-      if (this.rec) this.rec.setFlashOnly(this.images.length > 0);
+      if (this.rec) this.rec.setSee(this.images.length > 0);
       if (!this.thumbs) return;
       this.thumbs.innerHTML = '';
       this.images.forEach((im, i) => {

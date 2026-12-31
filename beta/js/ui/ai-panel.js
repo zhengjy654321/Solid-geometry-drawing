@@ -73,22 +73,21 @@
       };
       this.swMode = seg([['draw', '作图', 'AI 根据你的要求在图中作图'], ['chat', '对话', '只和 AI 交流，AI 能看到当前图形，但不会作图']], this.mode, (v) => this.setMode(v));
       this.swThink = seg([['0', '关闭思考'], ['1', '开启思考']], cfg.think ? '1' : '0', (v) => this.setThink(v === '1'));
-      this.modelSel = SG.ModelUI.select(cfg.think ? cfg.modelThink : cfg.modelFast, {
-        provider: () => this.cfg.provider,
-        known: () => SG.ModelUI.known(this.app),
+      this.modelSel = SG.ModelUI.select(this.app, cfg.think ? cfg.modelThink : cfg.modelFast, {
         onChange: () => {
           const m = this.modelSel.get();
           if (!m) return;
           if (this.boardOn() && !this.canSee(m)) { // 附带板书时只能用看图模型
-            UI.toast('这个模型看不了图片，附带板书时只能用 Flash。想用它请先取消勾选“附带板书”', 'err');
-            this.modelSel.set('deepseek-flash');
+            this.syncBoard();
+            UI.toast('这个模型看不了图片，附带板书时先用 ' + this.modelSel.info().label + '。想用它请先取消勾选“附带板书”', 'err');
             return;
           }
           if (this.cfg.think) this.cfg.modelThink = m; else this.cfg.modelFast = m;
           this.app.saveSettings();
+          this.syncThink();
         },
       });
-      this.effSel = SG.ModelUI.effortSelect(cfg.provider, cfg.effort, (v) => { this.cfg.effort = v; this.app.saveSettings(); });
+      this.effSel = SG.ModelUI.effortSelect('deepseek', cfg.effort, (v) => { this.cfg.effort = v; this.app.saveSettings(); });
       this.btnList = h('button', { class: 'btn', title: '对话记录', onclick: () => this.toggleList() }, '记录');
       this.btnCmd = h('button', { class: 'btn', title: '手动输入 / 粘贴作图指令', onclick: () => this.manual() }, '指令');
       p.appendChild(h('div', { class: 'ai-head' },
@@ -137,13 +136,14 @@
     // ---------------------------------------------------------- 附带板书
     boardOn() { return !!(this.chkBoard && this.chkBoard.checked); }
     /** 该模型能不能看图（DeepSeek 只有 Flash 能看；MiniMax M4 都能看；其他接口不作限制） */
-    canSee(m) { const c = SG.ModelUI.caps(this.cfg.provider); return !c.see || c.see.includes(m); }
+    canSee(m) { const f = SG.Keys.find(this.cfg, m); return !!f && f.see; }
     syncBoard(tell) {
       const cur = this.cfg.think ? this.cfg.modelThink : this.cfg.modelFast;
-      if (this.boardOn() && !this.canSee(cur)) {
-        this.modelSel.set('deepseek-flash'); // 只是临时换，取消勾选后换回原来的
-        if (tell) UI.toast('原来选的模型看不了图片，附带板书时先换成 Flash');
-      } else this.modelSel.set(cur);
+      const f = SG.Keys.pick(this.cfg, cur, this.boardOn());
+      const bad = this.boardOn() && !!SG.Keys.find(this.cfg, cur) && !this.canSee(cur);
+      this.modelSel.set(f ? f.ref : cur); // 只是临时换，取消勾选后换回原来的
+      if (bad && tell) UI.toast('原来选的模型看不了图片，附带板书时先换成 ' + f.label);
+      this.syncThink();
     }
     // ---------------------------------------------------------- 正在问哪个图形
     figIds() {
@@ -202,14 +202,17 @@
     /** 设置变化后刷新模型选择 */
     updateModel() {
       const cfg = this.cfg;
-      if (SG.ModelUI.caps(cfg.provider).always) cfg.think = true;
-      this.modelSel.set(cfg.think ? cfg.modelThink : cfg.modelFast);
+      if (this.chkBoard) this.syncBoard(); else { this.modelSel.set(cfg.think ? cfg.modelThink : cfg.modelFast); this.syncThink(); }
+    }
+    /** 所选模型始终思考（MiniMax M4）：不显示开关 */
+    always() { const f = this.modelSel.info(); return !!(f && SG.ModelUI.caps(f.provider).always); }
+    syncThink() {
+      const cfg = this.cfg, f = this.modelSel.info(), on = cfg.think || this.always();
       for (const b of this.swThink.children) b.classList.toggle('on', b.dataset.v === (cfg.think ? '1' : '0'));
-      if (this.chkBoard) this.syncBoard();
-      this.effSel.setProvider(cfg.provider, cfg.effort);
-      this.swThink.style.display = SG.ModelUI.caps(cfg.provider).always ? 'none' : ''; // MiniMax 始终思考，没有开关
-      this.effSel.disabled = !cfg.think;
-      this.effSel.title = cfg.think ? '思考强度：越高想得越久、越仔细，也更慢、更贵' : '开启思考后才能选择思考强度';
+      this.swThink.style.display = this.always() ? 'none' : '';
+      this.effSel.setProvider(f && f.provider, cfg.effort);
+      this.effSel.disabled = !on;
+      this.effSel.title = on ? '思考强度：越高想得越久、越仔细，也更慢、更贵' : '开启思考后才能选择思考强度';
     }
 
     add(cls, ...kids) {
@@ -220,7 +223,7 @@
     }
     sys(content) { return this.add('sys', content); }
     welcome() {
-      if (!this.cfg.apiKey) {
+      if (!SG.Keys.has(this.cfg)) {
         this.sys(h('div', null, '使用 AI 助手前，请先在 ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); openSettings(this.app, 'ai'); } }, '设置'), ' 中填写 API Key（默认使用 DeepSeek 接口）。API Key 只保存在你自己的浏览器里。'));
       } else {
         this.sys('作图模式：描述你需要的辅助作图或控件，AI 会生成指令并自动画出来（Ctrl+Z 可撤销）。\n对话模式：和 AI 讨论题目，AI 能看到当前图形，但不会作图。');
@@ -337,11 +340,11 @@
       if (!text) return;
       if (this.busy) { this.busy.abort(); return; }
       const cfg = this.cfg, app = this.app;
-      if (!cfg.apiKey) { this.welcome(); openSettings(app, 'ai'); return; }
+      if (!SG.Keys.has(cfg)) { this.welcome(); openSettings(app, 'ai'); return; }
       const board = this.boardOn(), figs = this.figIds();
       const model = this.modelSel.get() || (cfg.think ? cfg.modelThink : cfg.modelFast);
       if (!model) { UI.toast('请先选择模型', 'err'); return; }
-      if (board && !this.canSee(model)) { UI.toast('这个模型看不了图片，请换成 Flash 或取消“附带板书”', 'err'); return; }
+      if (board && !this.canSee(model)) { UI.toast('这个模型看不了图片，请换一个能看图的，或取消“附带板书”', 'err'); return; }
       if (this.showList) this.closeList();
       const mode = this.mode;
       const c = this.ensureChat();
@@ -371,8 +374,8 @@
       const chatId = c.id;
       let res, mdLatest = '', mdTimer = null;
       try {
-        res = await SG.AIClient.chat({
-          baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, model, provider: cfg.provider, think: cfg.think, effort: cfg.effort, messages, signal: ctrl.signal,
+        res = await SG.Keys.chat(app, model, {
+          think: cfg.think || this.always(), effort: cfg.effort, messages, signal: ctrl.signal,
           onDelta: ({ content, reasoning }) => {
             if (reasoning) { det.style.display = ''; think.textContent = reasoning; think.scrollTop = think.scrollHeight; }
             if (mode === 'chat' && content) {
@@ -466,86 +469,113 @@
   }
 
   // ------------------------------------------------------------ 设置
-  const KEEP = 'API Key 仅保存在本机浏览器中，直接从浏览器发送到你选择的接口；每个接口的 Key 分开保存，换来换去不用重填。';
   const NOTES = {
-    deepseek: 'DeepSeek：Flash 快且便宜，能看图；Pro 更强、更贵，看不了图。思考与非思考可以用同一个模型。' + KEEP,
-    minimax: 'MiniMax 官网：M4 能看图，始终思考、不能关闭，思考强度分五档。M4 极速版更快，价格是普通版的 2 倍，只对按量付费的 Key 开放。国内站和国际站的 Key 不通用，要和上面的站点一致。' + KEEP,
-    minimaxqw: '千问AI平台上的 MiniMax：要用北京地域的 Key，并先在模型市场里开通 MiniMax-M4。M4 能看图，始终思考、不能关闭，思考强度分五档；没有极速版。' + KEEP,
-    other: '按"思考 / 非思考"切换模型名，可自行修改地址与模型。' + KEEP,
+    deepseek: 'Flash 快且便宜，能看图；Pro 更强、更贵，看不了图。',
+    minimax: 'M4 能看图，始终思考、不能关闭，思考强度分五档。M4 极速版更快，价格是普通版的 2 倍，只对按量付费的 Key 开放。国内站和国际站的 Key 不通用，要和站点一致。',
+    minimaxqw: '要用千问AI平台北京地域的 Key，并先在它的模型市场里开通 MiniMax-M4。M4 能看图，始终思考、不能关闭；没有极速版。',
+    openai: '要用的模型名写在上面，用逗号隔开。',
+    custom: '任何 OpenAI 兼容的接口都可以，要用的模型名写在上面，用逗号隔开。',
   };
+  /** 设置里的"密钥"一栏：可以添加多个，添加、修改、删除立即生效 */
+  function keysBox(app) {
+    const ai = app.settings.ai, K = SG.Keys, el = h('div', { class: 'keys' });
+    let edit = null, form = null; // edit：正在填写的密钥（新的没有 id）
+    const changed = () => { app.saveSettings(); app.emit('settings'); };
+    const save = () => {
+      const v = form && form.read();
+      if (!v || (!v.apiKey && !(edit && edit.id) && v.provider !== 'custom')) return null;
+      if (!v.apiKey && edit.id) v.apiKey = edit.apiKey; // 留空：不改
+      if (!v.baseUrl) return UI.toast('请填写接口地址', 'err'), false;
+      if (!SG.ModelUI.caps(v.provider).list && !v.models.length) return UI.toast('请填写要用的模型名', 'err'), false;
+      if (edit.id) Object.assign(ai.keys.find((k) => k.id === edit.id), v); else K.add(ai, v);
+      const nm = SG.PROVIDERS[v.provider].label, isNew = !edit.id;
+      edit = null; form = null;
+      changed(); render();
+      UI.toast(isNew ? '已添加 ' + nm + '，所有选模型的地方都能选它了' : '密钥已修改', 'ok');
+      return true;
+    };
+    const open = (k) => {
+      edit = k || { provider: 'deepseek', name: '', apiKey: '', models: [] };
+      const f = (l, ...x) => h('div', { class: 'field' }, h('label', null, l), ...x);
+      const prov = h('select', null, Object.entries(SG.PROVIDERS).map(([v, p]) => h('option', { value: v, selected: v === edit.provider }, p.label)));
+      const base = h('input', { type: 'text', value: edit.baseUrl || SG.PROVIDERS[edit.provider].baseUrl });
+      const site = h('select', { onchange: () => { if (site.value) base.value = site.value; } }), siteRow = f('站点', site);
+      const key = h('input', { type: 'password', class: 'k-key', placeholder: edit.id ? '不改就留空' : 'sk-...', autocomplete: 'off' });
+      const name = h('input', { type: 'text', value: edit.name || '', placeholder: '选填，如"学校的"' });
+      const models = h('input', { type: 'text', value: (edit.models || []).join(', '), placeholder: '如 gpt-5, gpt-4.1' }), modelRow = f('模型名', models);
+      const note = h('div', { class: 'note' }), res = h('span', { class: 'note' });
+      const sync = () => {
+        const p = SG.PROVIDERS[prov.value], c = SG.ModelUI.caps(prov.value);
+        site.innerHTML = '';
+        for (const [v, l] of p.sites || []) site.appendChild(h('option', { value: v }, l));
+        site.value = base.value;
+        siteRow.style.display = p.sites ? '' : 'none';
+        modelRow.style.display = c.list ? 'none' : '';
+        note.textContent = (c.list ? '添加后可以选：' + c.list.map(([, l]) => l).join('、') + '。' : '') + (NOTES[prov.value] || '');
+      };
+      prov.addEventListener('change', () => { const p = SG.PROVIDERS[prov.value]; base.value = p.baseUrl; models.value = [...new Set([p.modelThink, p.modelFast])].filter(Boolean).join(', '); res.textContent = ''; sync(); });
+      base.addEventListener('input', () => { site.value = base.value; });
+      form = { read: () => ({ provider: prov.value, baseUrl: base.value.trim(), apiKey: key.value.trim(), name: name.value.trim(), models: SG.ModelUI.caps(prov.value).list ? edit.provider === prov.value ? edit.models || [] : [] : models.value.split(/[,，]/).map((x) => x.trim()).filter(Boolean) }) };
+      const test = h('button', { class: 'btn', onclick: async () => {
+        const v = form.read(), c = SG.ModelUI.caps(v.provider);
+        res.textContent = '测试中…';
+        try {
+          const r = await SG.AIClient.chat({ baseUrl: v.baseUrl, apiKey: v.apiKey || edit.apiKey || '', model: c.list ? c.list[0][0] : v.models[0], provider: v.provider, think: false, effort: 'low', messages: [{ role: 'user', content: '只回复两个字：成功' }] });
+          res.textContent = '✓ 连接成功：' + r.content.slice(0, 20);
+        } catch (e) { res.textContent = '✗ ' + e.message; }
+      } }, '测试连接');
+      sync();
+      form.el = h('div', { class: 'key-form' }, f('接口', prov), siteRow, f('接口地址', base),
+        f('API Key', key, h('button', { class: 'btn', title: '显示 / 隐藏', onclick: () => { key.type = key.type === 'password' ? 'text' : 'password'; } }, '👁')), modelRow, f('备注名', name), note,
+        h('div', { class: 'btnrow' }, h('button', { class: 'btn primary', onclick: () => { if (save() === null) UI.toast('请填写 API Key', 'err'); } }, edit.id ? '保存修改' : '添加'), test,
+          K.has(ai) ? h('button', { class: 'btn', onclick: () => { edit = null; form = null; render(); } }, '取消') : null, res));
+      form.key = key;
+      render();
+    };
+    const render = () => {
+      el.innerHTML = '';
+      const ks = K.list(ai);
+      for (const k of ks) {
+        if (edit && edit.id === k.id) { el.appendChild(form.el); continue; }
+        const del = h('button', { class: 'btn danger', onclick: () => {
+          if (del.textContent === '删除') { del.textContent = '确认删除'; setTimeout(() => { del.textContent = '删除'; }, 3000); return; }
+          ai.keys = ai.keys.filter((x) => x !== k); changed(); if (!K.has(ai) && !form) open(); else render();
+        } }, '删除');
+        el.appendChild(h('div', { class: 'key-item' }, h('b', null, SG.PROVIDERS[k.provider] ? SG.PROVIDERS[k.provider].label : k.provider),
+          h('span', { class: 'note' }, k.act ? '激活密码，有效期至 ' + new Date(k.keyExpire).toLocaleDateString() : (k.name ? k.name + ' · ' : '') + '…' + String(k.apiKey).slice(-4)),
+          k.act ? null : h('button', { class: 'btn', onclick: () => open(k) }, '修改'), del));
+      }
+      if (form && !edit.id) el.appendChild(form.el);
+      else if (!form) el.appendChild(h('button', { class: 'btn key-add', onclick: () => open() }, '＋ 添加密钥'));
+    };
+    if (K.has(ai)) render(); else open();
+    return { el, render: () => { if (form && !edit.id && !form.read().apiKey) { edit = null; form = null; } render(); }, save, focus: () => form && form.key.focus() };
+  }
   function openSettings(app, focus) {
     const s = app.settings;
-    const ai = Object.assign({}, s.ai);
+    const ai = s.ai, K = SG.Keys;
     const v = app.view;
-    const prov = h('select', null, Object.entries(SG.PROVIDERS).map(([k, p]) => h('option', { value: k, selected: ai.provider === k }, p.label)));
-    const base = h('input', { type: 'text', value: ai.baseUrl });
-    // 通过激活密码得到的 Key 不在界面上显示
-    // 当前所选接口已保存的内容（各接口分开记，Key 不会混用）
-    const cur = () => (prov.value === s.ai.provider ? s.ai : SG.savedProvider(s.ai, prov.value));
-    const viaAct = () => !!(cur().keyExpire && cur().apiKey);
-    const typed = () => key.value.trim() || (viaAct() ? cur().apiKey : '');
-    const key = h('input', { type: 'password', value: viaAct() ? '' : ai.apiKey, placeholder: 'sk-...' });
-    const syncKey = () => { key.placeholder = viaAct() ? '已通过激活密码设置（已隐藏）' : 'sk-...'; };
-    syncKey();
-    const knownM = () => [ai.modelThink, ai.modelFast, SG.PROVIDERS[prov.value] && SG.PROVIDERS[prov.value].modelThink, SG.PROVIDERS[prov.value] && SG.PROVIDERS[prov.value].modelFast];
-    const mThinkSel = SG.ModelUI.select(ai.modelThink, { provider: () => prov.value, known: knownM });
-    const mFastSel = SG.ModelUI.select(ai.modelFast, { provider: () => prov.value, known: knownM });
-    const mThink = { get value() { return mThinkSel.get(); }, set value(v) { mThinkSel.set(v); } };
-    const mFast = { get value() { return mFastSel.get(); }, set value(v) { mFastSel.set(v); } };
+    const keys = keysBox(app);
+    const mThinkSel = SG.ModelUI.select(app, ai.modelThink), mFastSel = SG.ModelUI.select(app, ai.modelFast);
     const hist = h('input', { type: 'number', value: ai.history, min: 0, max: 20 });
-    const effort = SG.ModelUI.effortSelect(prov.value, ai.effort, null, '');
+    const effort = SG.ModelUI.effortSelect('minimax', ai.effort, null, ''); // 五档；模型没有的档位会自动换成最接近的
     const effRow = h('div', { class: 'field' }, h('label', null, '思考强度'), effort);
-    const site = h('select', { onchange: () => { if (site.value) base.value = site.value; } });
-    const siteRow = h('div', { class: 'field' }, h('label', null, '站点'), site);
-    const note = h('div', { class: 'note' });
-    const thinkRow = h('div', { class: 'field' }, h('label', null, '思考模型'), mThinkSel.el), fastRow = h('div', { class: 'field' }, h('label', null, '非思考模型'), mFastSel.el);
-    const syncProv = () => {
-      const p = SG.PROVIDERS[prov.value], one = SG.ModelUI.caps(prov.value).always;
-      site.innerHTML = '';
-      for (const [v, l] of p.sites || []) site.appendChild(h('option', { value: v }, l));
-      site.value = base.value;
-      siteRow.style.display = p.sites ? '' : 'none';
-      fastRow.style.display = one ? 'none' : '';
-      thinkRow.firstChild.textContent = one ? '模型' : '思考模型';
-      note.textContent = NOTES[prov.value] || NOTES.other;
-      syncKey();
-    };
-    base.addEventListener('input', () => { site.value = base.value; });
-    prov.addEventListener('change', () => {
-      const c = cur();
-      base.value = c.baseUrl; mThink.value = c.modelThink; mFast.value = c.modelFast;
-      key.value = viaAct() ? '' : c.apiKey || '';
-      effort.setProvider(prov.value, c.effort);
-      testRes.textContent = '';
-      syncProv();
-    });
-    const showKey = h('button', { class: 'btn', title: '显示 / 隐藏手动填写的 Key', onclick: () => { key.type = key.type === 'password' ? 'text' : 'password'; } }, '👁');
-    const testRes = h('span', { class: 'note' });
-    const test = h('button', {
-      class: 'btn', onclick: async () => {
-        testRes.textContent = '测试中…';
-        try {
-          const r = await SG.AIClient.chat({ baseUrl: base.value, apiKey: typed(), model: SG.ModelUI.caps(prov.value).always ? mThink.value : mFast.value, provider: prov.value, think: false, effort: 'low', messages: [{ role: 'user', content: '只回复两个字：成功' }] });
-          testRes.textContent = '✓ 连接成功：' + r.content.slice(0, 20);
-        } catch (e) { testRes.textContent = '✗ ' + e.message; }
-      },
-    }, '测试连接');
     // ---- 激活密码：输入正确的密码即可解出内置的 API Key（7 天有效）
     const actPw = h('input', { type: 'password', placeholder: '激活密码', autocomplete: 'off' });
     const actRes = h('span', { class: 'note' });
     const fmtDay = (t) => new Date(t).toLocaleDateString();
-    const showAct = () => { actRes.textContent = s.ai.keyExpire && s.ai.apiKey ? '✓ 已激活，有效期至 ' + fmtDay(s.ai.keyExpire) : ''; };
+    const showAct = () => { const k = K.list(ai).find((x) => x.act); actRes.textContent = k ? '✓ 已激活，有效期至 ' + fmtDay(k.keyExpire) : ''; };
     showAct();
     const doAct = async () => {
       if (!actPw.value) { actRes.textContent = '请输入激活密码'; return; }
       actRes.textContent = '验证中…';
-      try { await SG.Vault.activate(app, actPw.value); prov.value = 'deepseek'; prov.dispatchEvent(new Event('change')); key.value = ''; syncKey(); actPw.value = ''; showAct(); app.emit('settings'); }
+      try { await SG.Vault.activate(app, actPw.value); actPw.value = ''; app.emit('settings'); keys.render(); showAct(); }
       catch (e) { actRes.textContent = '✗ ' + e.message; }
     };
     actPw.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); doAct(); } });
     const actRow = h('div', { class: 'field' }, h('label', null, '激活密码'), actPw,
       h('button', { class: 'btn', onclick: doAct }, '激活'),
-      h('button', { class: 'btn', title: '清除本机保存的 Key', onclick: () => { if (prov.value === s.ai.provider) SG.Vault.clear(app); else if ((s.ai.saved || {})[prov.value]) { Object.assign(s.ai.saved[prov.value], { apiKey: '', keyExpire: 0 }); app.saveSettings(); } key.value = ''; syncKey(); actRes.textContent = '已清除'; } }, '清除'));
+      h('button', { class: 'btn', title: '清除激活得到的 Key', onclick: () => { SG.Vault.clear(app); app.emit('settings'); keys.render(); actRes.textContent = '已清除'; } }, '清除'));
     // ---- 高级调试：连续点击 7 次才展开（生成激活码）
     const gKey = h('input', { type: 'password', placeholder: 'API Key（sk-…）' });
     const gPw = h('input', { type: 'password', placeholder: '激活密码（建议 12 位以上）' });
@@ -587,23 +617,19 @@
     const f = (label, ...kids) => h('div', { class: 'field' }, h('label', null, label), ...kids);
     const body = h('div', null,
       h('h4', { style: { margin: '6px 0' } }, 'AI 辅助作图'),
-      f('接口', prov), siteRow, f('接口地址', base), f('API Key', key, showKey),
-      thinkRow, fastRow, effRow, f('记忆轮数', hist),
-      note,
-      h('div', { class: 'btnrow' }, test, testRes),
-      actRow, h('div', { style: { marginLeft: '96px' } }, actRes),
+      h('div', { class: 'note' }, '密钥可以添加多个，添加后它的模型会出现在所有能选模型的地方。密钥只保存在本机浏览器中，直接发送到对应的接口。'),
+      keys.el, actRow, h('div', { style: { marginLeft: '96px' } }, actRes),
+      f('开启思考时用', mThinkSel.el), f('关闭思考时用', mFastSel.el), effRow, f('记忆轮数', hist),
       advHead, advBody,
       h('h4', { style: { margin: '14px 0 6px' } }, '显示与绘图'),
       h('details', { class: 'tp-det' }, h('summary', null, '工具用完一次后自动退出（可以逐个或批量设置）'), SG.ToolPrefs.body(app)),
       f('标签字号', fsz), f('线宽倍数', lsc), f('被遮挡的线', hid),
       f('吸附网格', snap, h('span', { class: 'note' }, '步长'), snapStep),
       f('网格间距', gridStep), f('新建点显示标签', labelNew), f('显示顶点圆点', dots));
-    syncProv();
     UI.modal('设置', body, [{ label: '取消', value: null }, {
       label: '保存', primary: true, onClick: () => {
-        const k = typed(), exp = key.value.trim() ? 0 : cur().keyExpire || 0, one = SG.ModelUI.caps(prov.value).always;
-        SG.switchProvider(s.ai, prov.value);
-        Object.assign(s.ai, { baseUrl: base.value.trim(), apiKey: k, keyExpire: exp, modelThink: mThink.value.trim(), modelFast: (one ? mThink : mFast).value.trim(), effort: effort.value, history: +hist.value || 0 });
+        if (keys.save() === false) return false; // 填了一半的密钥一起存上
+        Object.assign(ai, { modelThink: mThinkSel.get(), modelFast: mFastSel.get(), effort: effort.value, history: +hist.value || 0 });
         Object.assign(v, { fontSize: +fsz.value || 17, lineScale: +lsc.value || 1, hiddenMode: hid.value, snapGrid: snap.checked, snapStep: +snapStep.value || 0.5, gridStep: +gridStep.value || 1, labelNew: labelNew.checked, showDots: dots.checked });
         app.saveSettings();
         app.render();
@@ -612,7 +638,7 @@
         return true;
       },
     }]);
-    if (focus === 'ai') setTimeout(() => key.focus(), 60);
+    if (focus === 'ai') setTimeout(() => keys.focus(), 60);
   }
 
   SG.AIPanel = AIPanel;

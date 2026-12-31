@@ -33,7 +33,7 @@
     const body = { model: opts.model, messages: opts.messages, stream: true };
     if (opts.provider === 'deepseek') {
       body.thinking = { type: opts.think ? 'enabled' : 'disabled' };
-      if (opts.think) body.reasoning_effort = ['low', 'high', 'max'].includes(opts.effort) ? opts.effort : 'high';
+      if (opts.think) body.reasoning_effort = SG.ModelUI.effortFor('deepseek', opts.effort);
     }
     else if (opts.provider === 'minimax' || opts.provider === 'minimaxqw') {
       body.reasoning_effort = SG.ModelUI.effortFor(opts.provider, opts.effort);

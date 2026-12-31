@@ -548,3 +548,11 @@ body.board #topbar .group:not(:has(> :not([data-act=undo]):not([data-act=redo]))
 .ai-figs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; font-size: 12px; } .ai-figs .lb { color: var(--muted); } .ai-figs .one { font-weight: 600; }
 .ai-figs button { border: 1px solid #d5dde7; background: #fff; border-radius: 999px; padding: 3px 9px; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ai-figs button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .ai-input .row { flex-wrap: wrap; } .ai-input .row .grow { order: 5; flex: 1 0 100%; } .ai-input .row .btn.primary { margin-left: auto; }
+/* 设置：密钥列表 */
+.keys { margin: 6px 0; } .key-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; } .key-item .note { flex: 1; margin: 0; }
+.key-form { border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; } .key-form .btnrow { margin-top: 6px; } .key-add { margin-bottom: 4px; }
+/* 新建图形后的提示 */
+#newnote { position: absolute; z-index: 14; left: 50%; top: 94px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; background: #fff; color: #233142; border: 1px solid var(--accent); border-radius: 10px; padding: 5px 8px; box-shadow: 0 6px 18px rgba(0,0,0,.14); font-size: 13px; max-width: calc(100% - 16px); white-space: nowrap; } #newnote.hidden { display: none; }
+#newnote button { border: 1px solid #d5dde7; background: #fff; color: inherit; border-radius: 7px; padding: 5px 10px; font-size: 13px; } #newnote button.on { background: var(--accent); border-color: var(--accent); color: #fff; } #newnote .x { border: none; padding: 4px 6px; color: #6b7785; }
+#penbar .ai-md { max-width: 170px; }
+.ai-model .model-pick { flex: 1; min-width: 0; } .ai-model .model-pick .model-sel { width: 100%; } .ai-model .effort-sel { flex: none; }

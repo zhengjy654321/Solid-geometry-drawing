@@ -339,20 +339,66 @@
   });
 
   /**
-   * 新建一个完整的图形（立体、球、圆……）：画布上已有图形时自成一个图形，放在眼前的空处、单独旋转；
-   * 工作面设在某个看得见的面上时，表示要接着那个图形画。make 返回新对象的 id。
+   * 新建一个完整的图形（立体、球、圆……）。归到哪里：
+   *   新建前点中了某个图形里的东西（还选中着）→ 和它是一个图形（工作面设在看得见的面上时，就画在那个面上）；
+   *   点了空白处、什么都没选中 → 单独成一个图形，放在眼前的空处。
+   * 画好后出现一条提示，几秒内可以一键改成另一种。make 返回新对象的 id；force：{ join: 要合并到的图形 id | null }
    */
-  function createNew(app, label, make) {
+  function createNew(app, label, make, force) {
+    const S = app.S, F = app.figs, had = S.objects.length > 0;
+    const picked = app.sel.filter((id) => id !== app.fresh && S.map.has(id) && !S.isPinned(id));
+    const last = picked[picked.length - 1];
+    if (!force && last) F.touch(last);
+    const cur = F.cur(), home = had ? (cur ? cur.id : 'f1') : null; // 新建之前的当前图形
+    const join = force ? !!force.join : !!last || !had;
+    if (force && force.join) F.setCur(force.join);
     const w = app.work;
-    if (w.kind === 'ref') {
-      app.S.recompute();
+    if (join && w.kind === 'ref') {
+      S.recompute();
       const b = app.screenBox([].concat(w.ref));
-      if (!b || !app.onScreen(b)) { app.setWork({ kind: 'xy', h: 0 }); UI.toast('原来的工作面不在屏幕里，已换回底面，新图画在眼前的空处', '', 3500); }
+      if (!b || !app.onScreen(b)) { app.setWork({ kind: 'xy', h: 0 }); UI.toast('原来的工作面不在屏幕里，这次画在底面上', '', 3500); }
     }
-    const own = app.work.kind !== 'ref' && app.S.objects.length > 0;
-    const id = app.change(label, () => (own ? app.figs.build(make, true).res : make()));
-    if (id) { app.select(id); app.afterTemplate(id, own); }
+    const id = app.change(label, () => {
+      if (join) return F.multi ? F.local(make, F.cur().id) : make();
+      return F.build(() => {
+        const old = app.work;
+        app.work = { kind: 'xy', h: 0 }; // 单独的图形从自己的底面开始，不受原来的工作面影响
+        try { return make(); } finally { app.work = old; }
+      }, true).res;
+    });
+    if (!id) return id;
+    app.select(id);
+    app.fresh = id;
+    app.afterTemplate(id, !join);
+    if (had) note(app, label, make, join, join ? (F.cur() || {}).id || 'f1' : home);
     return id;
+  }
+
+  /** 新建后的提示条：说明建在哪里，点另一个就改过去（撤销后按另一种方式重画），过几秒自己消失 */
+  function note(app, label, make, join, home) {
+    let el = document.getElementById('newnote');
+    if (!el) { el = h('div', { id: 'newnote' }); app.canvas.parentElement.appendChild(el); el.addEventListener('pointerdown', (e) => e.stopPropagation()); }
+    const F = app.figs, U = app.undoStack, top = U[U.length - 1];
+    const hide = () => { clearTimeout(el._t); el.classList.add('hidden'); };
+    const locked = (app.S.fig(home) || {}).pin;
+    const to = F.list.length > 1 && app.S.fig(home) ? F.no(home) : '原来的图形';
+    const go = (j) => {
+      if (j === join) return;
+      if (U[U.length - 1] !== top) { hide(); UI.toast('后面又有别的改动，不能直接改了。可以选中图形，用下面的“合成一个图形 / 单独成一个图形”'); return; }
+      hide();
+      app.undo(true);
+      createNew(app, label, make, { join: j ? home : null });
+    };
+    el.innerHTML = '';
+    el.append(h('span', null, join ? '已建在' + to + '里' : '已单独新建'),
+      h('button', { class: join ? '' : 'on', onclick: () => go(false) }, '单独'),
+      h('button', { class: join ? 'on' : '', disabled: !!locked, title: locked ? '它锁定了，先解锁才能合并' : '', onclick: () => go(true) }, '合并到' + to),
+      h('button', { class: 'x', title: '关掉提示', onclick: hide }, '✕'));
+    el.classList.remove('hidden');
+    clearTimeout(el._t);
+    el._t = setTimeout(hide, 8000);
+    if (!note.on) { note.on = true; app.on('change', () => { if (el._top && app.undoStack[app.undoStack.length - 1] !== el._top) { clearTimeout(el._t); el.classList.add('hidden'); } }); }
+    el._top = top;
   }
 
   /** 模板参数对话框 */
@@ -399,7 +445,8 @@
       f = { o: wp.center.slice(), u, v, n };
     }
     // 避免重叠
-    const pts = app.S.objects.filter((o) => o.type === 'point' && o.v).map((o) => o.v);
+    const fig = app.figs.cur();
+    const pts = app.S.objects.filter((o) => o.type === 'point' && o.v && (!fig || app.S.figOf(o.id) === fig.id)).map((o) => o.v);
     if (pts.length && app.work.kind === 'xy') {
       const b = t.build(params);
       const local = b.pts.map((p) => SG.Solids.toWorld(f, p));
@@ -437,8 +484,7 @@
     async activate(app) {
       const r = await UI.form(title, fields, '创建', h('div', { class: 'info' }, note));
       if (!r) return;
-      const o = app.change(label, () => app.C.exec(make(r)).main);
-      if (o) { app.select(o); app.afterTemplate(o); }
+      createNew(app, label, () => app.C.exec(make(r)).main);
     },
   });
   formula('curveF', '曲线（公式）', '椭圆、抛物线、螺旋线……任意参数曲线', '参数曲线', [

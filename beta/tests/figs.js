@@ -24,7 +24,7 @@ const assert = require('assert');
   await ev(() => SG.app.undo()); assert.strictEqual((await figs()).length, 2); await ev(() => SG.app.undo()); assert.strictEqual((await figs()).length, 0); await ev(() => { SG.app.redo(); SG.app.redo(); }); await wait(); assert.strictEqual((await figs()).length, 3); await spin('撤销重做后');
 
   step('工作面选在某个面上：接着那个图形画，属于同一组');
-  await ev(() => { const S = SG.app.S, id = S.figs[1].id, p = S.objects.find((o) => o.type === 'polygon' && S.figOf(o.id) === id); SG.app.setWork({ kind: 'ref', ref: p.id }); });
+  await ev(() => { const S = SG.app.S, id = S.figs[1].id, p = S.objects.find((o) => o.type === 'polygon' && S.figOf(o.id) === id); SG.app.fresh = null; SG.app.select(p.id); SG.app.setWork({ kind: 'ref', ref: p.id }); });
   await make('立体', '正方体'); assert.strictEqual((await figs()).length, 3); assert.strictEqual(await ev(() => { const S = SG.app.S, o = S.objects.filter((x) => x.type === 'solid').pop(); return S.figOf(o.id); }), 'f2');
   await ev(() => { SG.app.undo(); SG.app.setWork({ kind: 'xy', h: 0 }); });
 
@@ -84,12 +84,26 @@ const assert = require('assert');
     await ev(() => { SG.app.undo(); SG.app.ui.setTool('segment'); }); const pa = (await pts(ids[0]))[0], pb = (await pts(ids[1]))[0], n0 = (await figs()).length; await clickAt(pa); assert.strictEqual(await cur(), ids[0]); await page.mouse.move(pb[0] + R0[0], pb[1] + R0[1]); await wait(); assert.strictEqual(await cur(), ids[0], '画到一半不换图'); await clickAt(pb); assert.strictEqual((await figs()).length, n0 - 1); assert.ok((await page.textContent('#toast')).includes('合成一个')); await ev(() => SG.app.undo(true)); await wait(); assert.strictEqual((await figs()).length, n0); await ev(() => SG.app.ui.setTool('select')); }
 
   step('新图放在眼前的空处；工作面在屏幕外时自动换回底面；对象列表能把画面移过去');
-  await ev((x) => { const a = SG.app; a.setWork({ kind: 'ref', ref: x }); a.cam.panX += 4000; a.draw(); }, fa); await make('立体', '正方体');
+  await ev((x) => { const a = SG.app; a.select([]); a.setWork({ kind: 'ref', ref: x }); a.cam.panX += 4000; a.draw(); }, fa); await make('立体', '正方体');
   { const g = await figs(), n = g[g.length - 1]; assert.ok(n.box[0] > 0 && n.box[1] > 0 && n.box[2] < 1070 && n.box[3] < 850, '在屏幕里 ' + n.box); assert.ok(n.box[2] - n.box[0] > 120, '不会太小 ' + n.box); assert.ok(await ev(() => SG.app.work.kind === 'xy')); apart(g);
     await page.click('#side .tabs button[data-tab="objects"]'); await page.click('#pane-objects .item >> nth=0'); await wait(); const o = await ev(() => { const a = SG.app; return a.onScreen(a.screenBox(a.sel)); }); assert.ok(o, '对象列表定位'); }
   { // 离得很远的空白处画点：自成新图形；附近则归原图
     await ev(() => { const a = SG.app; a.S.clear(); a.setWork({ kind: 'xy', h: 0 }); a.C.exec({ op: 'solid', shape: 'cube', a: 1 }); a.afterChange(); a.fit(); a.cam.scale = 90; a.ui.setTool('point'); }); await wait(); const b = await ev(() => SG.app.figs.box());
     await page.mouse.click(R0[0] + b[2] + 40, R0[1] + (b[1] + b[3]) / 2); await wait(); assert.ok((await figs()).length <= 1); await page.mouse.click(R0[0] + b[0] - 260, R0[1] + b[1] - 60); await wait(); assert.strictEqual((await figs()).length, 2); await ev(() => SG.app.ui.setTool('select')); }
+
+  step('新建归到哪里：点中图形再建 → 一个图形；点空白再建 → 单独；提示条可以一键改');
+  { const N = () => ev(() => SG.app.S.figs.length), solids = () => ev(() => SG.app.S.objects.filter((o) => o.type === 'solid').length), noteOn = () => page.locator('#newnote button.on').textContent(), click = async (p) => { await page.mouse.click(p[0] + R0[0], p[1] + R0[1]); await wait(); };
+    await ev(() => { const a = SG.app; a.S.clear(); a.undoStack = []; a.fresh = null; a.select([]); a.setWork({ kind: 'xy', h: 0 }); a.afterChange(); }); await make('立体', '正方体'); assert.ok(!(await page.isVisible('#newnote')), '第一个图不提示');
+    const v = () => ev(() => { const o = SG.app.S.objects.find((x) => x.type === 'point'); return SG.app.figs.camOf(o.id).project(o.v); });
+    await click(await v()); assert.ok(await ev(() => SG.app.sel.length === 1)); await make('立体', '正四面体'); assert.strictEqual(await N(), 0, '点中后新建：同一个图形'); assert.ok((await noteOn()).includes('合并'));
+    await page.click('#newnote button:text-is("单独")'); await wait(150); assert.strictEqual(await N(), 2); assert.strictEqual(await solids(), 2); assert.strictEqual(await noteOn(), '单独'); apart(await figs());
+    await page.click('#newnote button:has-text("合并到图1")'); await wait(150); assert.strictEqual(await N(), 0); assert.strictEqual(await solids(), 2); await ev(() => SG.app.undo()); assert.strictEqual(await solids(), 1, '改来改去仍是一步撤销'); assert.ok(!(await page.isVisible('#newnote')), '撤销后提示消失');
+    // 工作面设在它的面上，但点了空白：仍然单独
+    await ev(() => { const a = SG.app; a.setWork({ kind: 'ref', ref: a.S.objects.find((o) => o.type === 'polygon').id }); }); await click([40, 500]); assert.ok(await ev(() => !SG.app.sel.length)); await make('立体', '正方体'); assert.strictEqual(await N(), 2, '点空白后新建：单独'); assert.ok(await ev(() => SG.app.work.kind === 'xy' && SG.app.S.figs[0].work.kind === 'ref'), '原图的工作面不变'); await make('立体', '球'); assert.strictEqual(await N(), 3, '连着新建：刚建好的不算点中');
+    // 点中图2 再建公式曲线：归图2
+    const q = await ev(() => { const F = SG.app.figs, o = SG.app.S.objects.find((x) => x.type === 'point' && SG.app.S.figOf(x.id) === F.list[1].id); return F.camOf(o.id).project(o.v); }); await click(q); await ev(() => SG.app.ui.setTool('curveF')); await page.click('#modal .foot button.primary'); await wait(150); const c = await ev(() => { const S = SG.app.S, o = S.objects.find((x) => x.type === 'curve'), f = S.fig(S.figOf(o.id)); return [f.id === S.figs[1].id, S.figs.length, SG.V.dist(o.v.at(0), SG.V.add(f.T, [2, 0, 0]))]; }); assert.ok(c[0] && c[1] === 3 && c[2] < 1e-6, JSON.stringify(c));
+    await page.click('#newnote button:text-is("单独")'); await wait(150); assert.strictEqual(await N(), 4); await ev(() => SG.app.change('t', () => { SG.app.S.objects[0].hidden = false; })); assert.ok(!(await page.isVisible('#newnote')), '有别的改动后提示消失');
+    await ev(() => SG.app.undo()); }
 
   step('旧文件：误归在一起、相距很远的立体，打开时自动拆开');
   await ev(() => { const a = SG.app; a.S.clear(); SG.AIPrompt.execute(a, [{ op: 'solid', shape: 'cube', a: 2 }, { op: 'solid', shape: 'cube', a: 2, origin: [40, 30, 0] }, { op: 'point', name: 'Z', coord: [1, 1, 1] }]); a.figs.ensure(); const j = JSON.parse(JSON.stringify(a.fileData())); delete j.scene.figs[0].view; a.loadData(j); }); await wait();

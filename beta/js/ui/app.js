@@ -7,9 +7,6 @@
 
   const DEFAULT_SETTINGS = {
     ai: {
-      provider: 'deepseek',
-      baseUrl: 'https://api.deepseek.com',
-      apiKey: '',
       modelThink: 'deepseek-flash',
       modelFast: 'deepseek-flash',
       think: false,
@@ -36,25 +33,6 @@
     custom: { label: '其他（OpenAI 兼容接口）', baseUrl: '', modelThink: '', modelFast: '' },
   };
 
-  /** 换接口：每个接口各自记住 Key、地址、模型、思考强度，互不混用 */
-  const PER = ['baseUrl', 'apiKey', 'keyExpire', 'modelThink', 'modelFast', 'think', 'effort', 'problem', 'problemV'];
-  function savedOf(ai, prov) {
-    const p = PROVIDERS[prov] || {}, s = (ai.saved || {})[prov];
-    if (s) return s.keyExpire && Date.now() > s.keyExpire ? Object.assign({}, s, { apiKey: '', keyExpire: 0 }) : s;
-    return { baseUrl: p.baseUrl || '', apiKey: '', keyExpire: 0, modelThink: p.modelThink || '', modelFast: p.modelFast || '', think: false, effort: 'high' };
-  }
-  function switchProvider(ai, prov) {
-    if (ai.provider === prov) return;
-    const old = {};
-    for (const k of PER) if (ai[k] !== undefined) old[k] = ai[k];
-    const next = savedOf(ai, prov);
-    ai.saved = Object.assign({}, ai.saved, { [ai.provider]: old });
-    delete ai.saved[prov];
-    for (const k of PER) delete ai[k];
-    Object.assign(ai, JSON.parse(JSON.stringify(next)), { provider: prov });
-    if (SG.ModelUI.caps(prov).always) ai.think = true;
-  }
-
   function deepMerge(a, b) {
     const out = JSON.parse(JSON.stringify(a));
     for (const k of Object.keys(b || {})) {
@@ -73,12 +51,13 @@
       this.settings = deepMerge(DEFAULT_SETTINGS, UI.LS.get('sg.settings', {}));
       // 旧版保存的 DeepSeek 模型名（deepseek-chat / deepseek-reasoner）已停用，自动换成 deepseek-flash
       const ai = this.settings.ai;
-      if (ai.provider === 'deepseek') {
+      {
         let changed = false;
         for (const k of ['modelThink', 'modelFast']) if (['deepseek-chat', 'deepseek-reasoner'].includes(ai[k])) { ai[k] = 'deepseek-flash'; changed = true; }
         if (changed) UI.LS.set('sg.settings', this.settings);
       }
-      if (SG.Vault) SG.Vault.checkExpire(this);
+      SG.Keys.list(ai); // 旧版的单个 Key 转成密钥列表，过期的去掉
+      this.saveSettings();
       this.view = this.settings.view;
       this.sel = [];
       this.hover = null;
@@ -609,7 +588,5 @@
 
   SG.App = App;
   SG.PROVIDERS = PROVIDERS;
-  SG.switchProvider = switchProvider;
-  SG.savedProvider = savedOf;
   SG.DEFAULT_SETTINGS = DEFAULT_SETTINGS;
 })(globalThis.SG = globalThis.SG || {});

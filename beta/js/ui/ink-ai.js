@@ -31,14 +31,12 @@
       this.pill = h('button', { id: 'aipill', class: 'hidden', title: '展开 AI 笔的结果', onclick: () => this.fold(false) });
       this.app.canvas.parentElement.appendChild(this.pill);
     }
-    /** 看图用的模型：与"从题目新建"的识别步骤相同（DeepSeek 只有 Flash 能看图） */
-    model() {
-      const ai = this.app.settings.ai;
-      return ai.provider === 'deepseek' ? 'deepseek-flash' : SG.ProblemUI.stepDefaults(this.app, 'rec').model;
-    }
-    /** 思考强度的选项与当前值（随接口不同） */
-    thinks() { const c = SG.ModelUI.caps(this.app.settings.ai.provider); return (c.always ? [] : [['off', '不思考（快）']]).concat(c.efforts.map(([v, l]) => [v, '思考强度：' + l])); }
-    think() { const t = this.ink.o.aiThink; return this.thinks().some(([v]) => v === t) ? t : SG.ModelUI.effortFor(this.app.settings.ai.provider, t); }
+    /** 看图用的模型（所有密钥里能看图的都可以选） */
+    info() { return SG.Keys.pick(this.app.settings.ai, this.ink.o.aiModel || 'deepseek-flash', true); }
+    model() { return this.info().ref; }
+    /** 思考强度的选项与当前值（随模型不同） */
+    thinks() { const c = SG.ModelUI.caps(this.info().provider); return (c.always ? [] : [['off', '不思考（快）']]).concat(c.efforts.map(([v, l]) => [v, '思考强度：' + l])); }
+    think() { const t = this.ink.o.aiThink; return this.thinks().some(([v]) => v === t) ? t : SG.ModelUI.effortFor(this.info().provider, t); }
     fresh() { return this.ink.strokes.filter((s) => s.ai && !s.sent); }
     all() { return this.ink.strokes.filter((s) => s.ai); }
     stop() { if (this.busy) this.busy.abort(); }
@@ -109,7 +107,7 @@
       const app = this.app, ink = this.ink, ai = app.settings.ai;
       if (this.busy) { this.stop(); return; }
       if (!list.length) { UI.toast('先用 AI 笔写点什么'); return; }
-      if (!ai.apiKey) { SG.openSettings(app, 'ai'); UI.toast('请先在设置中填写 API Key 或输入激活密码'); return; }
+      if (!SG.Keys.has(ai)) { SG.openSettings(app, 'ai'); UI.toast('请先在设置中添加密钥，或输入激活密码'); return; }
       const ids = new Set(list.map((s) => s.id));
       ink.settle();
       const figs = app.figs;
@@ -129,7 +127,7 @@
       ink.glow = ids;
       ink.schedule();
       setTimeout(() => { ink.glow = null; ink.schedule(); }, 700);
-      const t0 = Date.now(), th = this.think();
+      const t0 = Date.now(), th = this.think(), model = this.model();
       let phase = '正在认字、想怎么画', got = 0;
       const tick = () => { this.say(ui, phase + '…（' + Math.round((Date.now() - t0) / 1000) + ' 秒' + (got ? '，已生成 ' + got + ' 字' : '') + '）'); };
       tick();
@@ -138,8 +136,8 @@
         for (let k = 0; ; k++) {
           let before = ui.text;
           if (before) before += '\n\n——— 重试 ———\n';
-          const res = await SG.AIClient.chat({
-            baseUrl: ai.baseUrl, apiKey: ai.apiKey, provider: ai.provider, model: this.model(), think: th !== 'off', effort: th, messages, signal: ctrl.signal,
+          const res = await SG.Keys.chat(app, model, {
+            think: th !== 'off', effort: th, messages, signal: ctrl.signal,
             onDelta: ({ content, reasoning }) => {
               // 只记下文字，由 flush 每隔一会儿显示一次，避免写字时卡顿
               if (reasoning) { ui.text = before + reasoning; this.flush(ui); }
@@ -405,14 +403,16 @@
     row(B, sep, colors) {
       const ink = this.ink, o = ink.o, n = this.fresh().length, all = this.all();
       const cnt = o.aiAll ? all.length : n;
+      const see = SG.Keys.options(this.app.settings.ai, true), cur = this.model();
+      const md = see.length > 1 ? h('select', { class: 'ai-think ai-md', title: 'AI 笔用哪个模型（只列出能看图的）', onchange: (e) => { if (/-Highspeed/.test(e.target.value)) UI.toast('极速版的价格是普通版的 2 倍（输出速度约快 2~3 倍）', '', 5000); ink.set('aiModel', e.target.value); } }, see.map((x) => h('option', { value: x.ref, selected: x.ref === cur }, x.label))) : null;
       const th = h('select', { class: 'ai-think', title: '思考强度：越高想得越仔细，也更慢、更贵', onchange: (e) => ink.set('aiThink', e.target.value) }, this.thinks().map(([v, l]) => h('option', { value: v, selected: v === this.think() }, l)));
       return [
         colors(o.aiColor, (c) => ink.set('aiColor', c)), sep(), B('细', o.aiWidth === 0, () => ink.set('aiWidth', 0)), B('粗', o.aiWidth === 1, () => ink.set('aiWidth', 1)), sep(),
         this.goBtn(cnt, () => this.run(o.aiAll ? this.all() : this.fresh()), '✦ 合成图形' + (cnt ? '（' + cnt + ' 笔）' : '')),
-        th,
+        md, th,
         all.length > n ? [B('全部重发', o.aiAll, () => ink.set('aiAll', !o.aiAll), '打开：把 AI 笔写过的全部重新发送；关闭：只发新写的'),
           B('圈选重发', false, () => { ink.set('tool', 'lasso'); UI.toast('圈住要重发的字，再点"✦ 合成选中的"'); }, '圈出以前发过的字重新发送')] : [],
-      ].flat();
+      ].flat().filter(Boolean);
     }
     goBtn(n, fn, label) {
       const b = h('button', { class: 'go', onclick: this.busy ? () => this.stop() : fn }, this.busy ? '■ 停止合成' : label);
