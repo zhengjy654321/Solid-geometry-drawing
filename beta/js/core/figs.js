@@ -193,6 +193,16 @@
         o.fig = fid || (p && this.nearest([p[0], p[1], p[0], p[1]], true)) || S.figs.find((f) => !f.pin).id;
         S._figMemo = null;
       }
+      // 用线、面把两个图形连了起来：合成一个，否则一转就会错位
+      const join = () => {
+        for (const o of S.objects) {
+          if (o.type === 'measure' || isRoot(o.def)) continue;
+          const fs = [...new Set(S.deps(o).map((d) => S.figOf(d)).filter(Boolean))];
+          if (fs.length > 1 && fs.every((f) => !S.fig(f).pin)) { this.merge(fs); return true; }
+        }
+        return false;
+      };
+      while (S.figs.length > 1 && join());
       const used = new Set(S.objects.map((o) => S.figOf(o.id)));
       if (S.figs.some((f) => !used.has(f.id))) S.figs = S.figs.filter((f) => used.has(f.id));
       for (const f of S.figs) { const c = !f.pin && this.center(this.objects(f.id)); if (c) f.c = V.sub(c, f.T); }
@@ -218,13 +228,15 @@
      * 在原有图形之外新画一个独立的图形（名称可与原图重复）。run 在空场景中执行作图指令。
      * 画好后由调用者用 placeNew 放到合适位置；run 抛出错误时由调用者用快照恢复。
      */
-    build(run) {
+    build(run, unique) {
       const S = this.S;
       this.settle();
       this.ensure();
+      if (unique) S.reserved = new Set(S.objects.map((o) => o.name).filter(Boolean).map((n) => String(n).replace(/_/g, '')));
       const old = S.objects, figs = S.figs, view = S.figView;
       S.objects = []; S.map = new Map(); S.figs = []; S._figMemo = null;
-      const res = run();
+      let res;
+      try { res = run(); } finally { S.reserved = null; }
       const f = { id: 'f' + (Math.max(0, ...figs.map((g) => +g.id.slice(1) || 0)) + 1), c: [0, 0, 0], T: [0, 0, 0] };
       for (const o of S.objects) if (isRoot(o.def)) o.fig = f.id;
       f.c = this.center(S.objects) || f.c;
@@ -238,6 +250,55 @@
       return { fig: f, res };
     }
     newId() { return 'f' + (Math.max(0, ...this.S.figs.map((g) => +g.id.slice(1) || 0)) + 1); }
+    /** 图形内互不相连的几部分：[[对象…]…]（按依赖关系判断） */
+    parts(fid) {
+      const S = this.S, up = new Map(), list = this.objects(fid);
+      const find = (x) => { while (up.get(x) !== x) x = up.get(x); return x; };
+      for (const o of list) up.set(o.id, o.id);
+      for (const o of list) for (const d of S.deps(o).concat(o.parent || [])) if (up.has(d)) up.set(find(o.id), find(d));
+      const g = new Map();
+      for (const o of list) { const r = find(o.id); if (!g.has(r)) g.set(r, []); g.get(r).push(o); }
+      return [...g.values()];
+    }
+    /** 把一部分对象单独分成一个图形（各绕各的中心转），返回新图形 */
+    split(objs) {
+      const S = this.S, old = S.fig(S.figOf(objs[0].id));
+      const f = { id: this.newId(), c: old.c.slice(), T: old.T.slice() };
+      S.figs.push(f);
+      for (const o of objs) if (isRoot(o.def)) o.fig = f.id;
+      S._figMemo = null;
+      this.active = f.id;
+      this.recenter();
+      return f;
+    }
+    /** 合并为一个图形：以后一起转，保持现在看到的相对位置 */
+    merge(ids) {
+      const S = this.S, to = ids[0];
+      for (const o of S.objects) if (ids.includes(o.fig)) o.fig = to;
+      S.figs = S.figs.filter((f) => f.id === to || !ids.includes(f.id));
+      S._figMemo = null;
+      this.active = to;
+      this.recenter();
+    }
+    recenter() { for (const f of this.S.figs) { const c = !f.pin && this.center(this.objects(f.id)); if (c) f.c = V.sub(c, f.T); } }
+    /** 修复旧文件：同一图形里有相距极远、互不相连的立体时（以前会误归到一起），拆开各自旋转 */
+    repair() {
+      const S = this.S;
+      let n = 0;
+      for (const f of S.figs.slice()) {
+        if (f.pin) continue;
+        const ps = this.parts(f.id).filter((p) => p.some((o) => o.type === 'solid' && isRoot(o.def))).map((p) => {
+          const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+          this.app.eachExtent(p, (q, r) => { for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], q[i] - (r || 0)); hi[i] = Math.max(hi[i], q[i] + (r || 0)); } });
+          return { p, lo, hi, size: V.dist(lo, hi) };
+        });
+        for (const a of ps.slice(1).reverse()) {
+          const far = ps.every((b) => b === a || V.len([0, 1, 2].map((i) => Math.max(0, a.lo[i] - b.hi[i], b.lo[i] - a.hi[i]))) > 3 * Math.max(a.size, b.size));
+          if (far) { this.split(a.p); n++; }
+        }
+      }
+      return n;
+    }
     /** 各图形中心的屏幕位置；keep(…) 在缩放改变后放回去 */
     centers() { return this.list.map((f) => [f.id, this.app.cam.project(V.add(f.c, f.T))]); }
     keep(list) {

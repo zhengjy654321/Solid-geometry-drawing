@@ -356,9 +356,12 @@
     if (!r) return;
     const params = {};
     for (const p of t.params) params[p.key] = r[p.key];
-    const frame = placementFrame(app, t, params);
+    // 画布上已有图形时，新立体自成一个图形，放在空处、单独旋转；工作面选在某个面上时，表示要接着那个图形画
+    const own = app.work.kind !== 'ref' && app.S.objects.length > 0;
     const id = app.change(t.label, () => {
-      const res = app.C.exec({ op: 'solid', shape: key, params, frame });
+      const cmd = () => app.C.exec({ op: 'solid', shape: key, params, frame: placementFrame(app, t, params) });
+      const res = own ? app.figs.build(cmd, true).res : cmd();
+      if (!own && app.figs.multi) { const f = app.S.figOf(Array.isArray(app.work.ref) ? app.work.ref[0] : app.work.ref); if (f) app.S.map.get(res.main).fig = f; }
       if (r._label) for (const vid of app.S.map.get(res.main).verts) app.S.map.get(vid).style.label = true;
       return res.main;
     });
@@ -370,7 +373,7 @@
     const wp = app.workPlane();
     let f;
     if (app.work.kind === 'xy') {
-      f = { o: [0, 0, app.work.h || 0], u: [1, 0, 0], v: [0, 1, 0], n: [0, 0, 1] };
+      f = { o: V.add([0, 0, app.work.h || 0], app.S.figs.length ? app.figs.T() : [0, 0, 0]), u: [1, 0, 0], v: [0, 1, 0], n: [0, 0, 1] };
       if (t.dim === 2) {
         // 平面图形：局部 x 轴朝屏幕右方，y 轴朝屏幕"上"（纵深方向）
         f.u = [0, 1, 0]; f.v = [-1, 0, 0];

@@ -300,6 +300,7 @@
     afterTemplate(id) {
       const f = this.figs.multi && this.S.fig(this.S.figOf(id));
       if (this.figs.list.length < 2) { this.fit(); return; }
+      this.emit('work');
       const root = this.S.objects.filter((o) => o.fig === (f && f.id));
       if (f && !f.pin && root.length <= 1) this.ink.ai.placeBeside(f, new Set());
       this.render();
@@ -519,6 +520,8 @@
         this.markSeen();
         this.S.recompute();
         if (data.cam) this.cam.load(data.cam);
+        const fixed = this.figs.repair();
+        if (fixed) UI.toast('已把误归在一起的图形拆开，现在各转各的', 'ok');
         if (this.ink) this.ink.load(data.ink);
         this.work = data.work || { kind: 'xy', h: 0 };
         this.controls = Array.isArray(data.controls) ? data.controls : [];

@@ -554,6 +554,7 @@
 
     nameUsed(name, except) {
       const n = String(name).replace(/_/g, '');
+      if (this.reserved && this.reserved.has(n)) return true; // 其他图形用过的名称
       return this.objects.some((o) => o !== except && o.name != null && String(o.name).replace(/_/g, '') === n && (!this.scope || [null, this.scope].includes(this.figOf(o.id))));
     }
 

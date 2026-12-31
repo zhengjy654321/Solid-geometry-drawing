@@ -212,6 +212,14 @@
         }
       }, true));
     }
+    if (app.figs.multi) {
+      const fs = [...new Set(sel.map((o) => S.figOf(o.id)).filter((f) => f && !S.fig(f).pin))];
+      if (fs.length > 1) add('合成一个图形（一起转）', run('合成一个图形', () => () => { app.figs.merge(fs); }, true));
+      else if (fs.length === 1) {
+        const part = app.figs.parts(fs[0]).filter((p) => p.some((o) => sel.includes(o)));
+        if (part.length && part.flat().some((o) => o.type === 'solid' || o.type === 'polygon' || o.type === 'surface' || o.type === 'sphere') && part.flat().length < app.figs.objects(fs[0]).length) add('单独成一个图形（各转各的）', run('拆开图形', () => () => { app.figs.split(part.flat()); }, true));
+      }
+    }
     if (n === 1 && sel[0].def.kind === 'cut') add('换成另一侧', run('换一侧', () => () => { sel[0].def.side = -sel[0].def.side; }, true));
     if (n === 1 && sel[0].type === 'curve') add('曲线上的动点', run('动点', exec({ op: 'pointOnCurve', curve: sel[0].id, t: 0.3 })));
     add('📌 固定到二维', () => { app.figs.ensure(); const f = [...new Set(sel.map((o) => S.figOf(o.id)).filter(Boolean))]; app.figs.setPin(f, true); UI.toast('已固定：旋转时它不再转动。点图形左上角的 📌 可以解锁', 'ok'); });
