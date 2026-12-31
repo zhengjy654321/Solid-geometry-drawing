@@ -111,7 +111,41 @@
     for (const type of ['pointerdown', 'wheel', 'keydown']) window.addEventListener(type, stop, { capture: true, passive: true });
   }
 
+  /** 顶栏放不下时逐级收紧（先去图标，再缩间距，再收起名称），最后才允许横向滑动 */
+  function fitTop() {
+    const bar = document.getElementById('topbar'), LV = ['t1', 't2', 't3', 't4', 't5'];
+    const fit = () => {
+      bar.classList.remove(...LV);
+      if (document.body.classList.contains('board')) { bar.classList.add('t1', 't2'); return; } // 黑板的“菜单”里：紧凑排
+      if (!bar.offsetWidth) return;
+      for (const c of LV) { if (bar.scrollWidth <= bar.clientWidth) break; bar.classList.add(c); }
+    };
+    new ResizeObserver(fit).observe(bar);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+    fit();
+  }
+  /** 画布底部从下往上依次是：提示、画笔工具条、快捷操作 / 摇杆。按实际高度往上排，谁也不压谁 */
+  function stackBottom(app) {
+    const stage = document.getElementById('stage'), $ = (id) => document.getElementById(id), GAP = 6;
+    const place = () => {
+      const hgt = (id) => { const e = $(id); return e && e.offsetParent !== null ? e.offsetHeight : 0; };
+      const board = document.body.classList.contains('board'), st = hgt('status'), pen = hgt('penbar'), v = {};
+      if (board) { v.pen = 12; v.st = pen ? 12 + pen + GAP : 8; v.qb = st ? v.st + st + GAP : pen ? 12 + pen + GAP : 12; }
+      else { v.st = 8; v.pen = st ? 8 + st + GAP : 12; v.qb = pen ? v.pen + pen + GAP : v.pen; }
+      for (const k in v) stage.style.setProperty('--' + k, v[k] + 'px');
+    };
+    const ro = new ResizeObserver(place);
+    for (const id of ['status', 'penbar']) if ($(id)) ro.observe($(id));
+    app.on('board', place);
+    place();
+  }
+
   function start(app) {
+    fitTop();
+    stackBottom(app);
+    // 建议的问题只有一行：鼠标滚轮可以横着翻
+    const tips = document.querySelector('.ai-tips');
+    if (tips) tips.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { tips.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
     drop(document.querySelector('#side .tabs'), 'button.active');
     drop(document.getElementById('toolbar'), '.cat.active');
     for (const s of document.querySelectorAll('.ai-composer .sw, .ai-head .sw')) drop(s, 'button.on');

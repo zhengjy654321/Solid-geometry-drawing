@@ -39,7 +39,8 @@
   const flyout = document.getElementById('flyout');
   let flyCat = null;
   function buildToolbar() {
-    const isOn = (c) => !!(app.ink.on ? c.id === 'pen' : c.tools.includes(ui.toolId) || (c.sub && c.sub.tools.includes(ui.toolId)));
+    // 菜单开着时先亮这一类；没选工具就关掉，会回到原来那个
+    const isOn = (c) => !!(flyCat ? c.id === flyCat : app.ink.on ? c.id === 'pen' : c.tools.includes(ui.toolId) || (c.sub && c.sub.tools.includes(ui.toolId)));
     const had = [...toolbar.querySelectorAll('.cat')];
     if (had.length === SG.Tools.CATS.length) { had.forEach((b, i) => b.classList.toggle('active', isOn(SG.Tools.CATS[i]))); return; }
     toolbar.innerHTML = '';
@@ -63,6 +64,7 @@
   }
   function openFly(c, btn) {
     flyCat = c.id;
+    buildToolbar();
     flyout.innerHTML = '';
     flyout.appendChild(h('h4', null, c.label));
     const compact = c.id === 'shape2d' || c.id === 'solid';
@@ -80,7 +82,7 @@
     const r = btn.getBoundingClientRect(), mr = document.getElementById('main').getBoundingClientRect();
     flyout.style.top = Math.max(6, Math.min(r.top - mr.top, mr.height - flyout.offsetHeight - 6)) + 'px';
   }
-  function closeFly() { flyCat = null; flyout.classList.add('hidden'); }
+  function closeFly() { const was = flyCat; flyCat = null; flyout.classList.add('hidden'); if (was) buildToolbar(); }
   document.addEventListener('click', (e) => { if (!flyout.contains(e.target)) closeFly(); for (const d of document.querySelectorAll('.dropdown.open')) if (!d.contains(e.target)) d.classList.remove('open'); });
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFly(); });
 
