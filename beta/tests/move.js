@@ -29,7 +29,7 @@ const shots = process.argv[2];
   await ev(() => SG.app.C.exec({ op: 'segment', a: 'A', b: 'C1' })); await ev(() => { SG.app.S.recompute(); SG.app.draw(); }); await click(await ev(() => SG.app.cam.project(SG.V.lerp(SG.app.S.get('A').v, SG.app.S.get('C1').v, 0.8)))); assert.strictEqual(await page.textContent('#dirpanel button.on'), '平行于 AC1');
   q0 = await v('Q'); await drag(await at('Q'), 60, -50); q1 = await v('Q'); { const d = q1.map((x, i) => x - q0[i]), w = await ev(() => SG.V.norm(SG.V.sub(SG.app.S.get('C1').v, SG.app.S.get('A').v))), l = Math.hypot(...d); assert.ok(l > 0.4 && Math.abs(Math.abs(d[0] * w[0] + d[1] * w[1] + d[2] * w[2]) - l) < 1e-9, '平行于 AC1'); }
   await ev(() => SG.app.undo()); assert.deepStrictEqual(await v('Q'), q0, '可撤销');
-  await click([300, 60]); assert.ok(!(await panel()), '点空白消失'); await click(await at('Q')); assert.ok(await panel()); assert.strictEqual(await page.textContent('#dirpanel button.on'), '平行于 AC1'); await P('随手移动').click(); q0 = await v('Q'); await drag(await at('Q'), 40, 10); assert.ok(Math.abs((await v('Q'))[2] - q0[2]) < 1e-9, '恢复随手移动');
+  await click([300, 60]); assert.ok(!(await panel()), '点空白消失'); await click(await at('Q')); assert.ok(await panel()); assert.strictEqual(await page.textContent('#dirpanel button.on'), '平行于 AC1'); await P('随手移动').click(); await ev(() => SG.app.ui.setMagnet(false)); q0 = await v('Q'); await drag(await at('Q'), 40, 10); assert.ok(Math.abs((await v('Q'))[2] - q0[2]) < 1e-9, '恢复随手移动'); await ev(() => SG.app.ui.setMagnet(true));
   await P('平行于一条线').click(); await page.keyboard.press('Escape'); assert.strictEqual(await page.textContent('#dirpanel button.on'), '随手移动');
 
   step('立体的顶点、面上的点也能锁方向；摇杆同样只沿方向；方向正对着自己时有提示');

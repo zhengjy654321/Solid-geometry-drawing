@@ -782,13 +782,17 @@
       const vertical = ev.shiftKey;
       const planeThrough = (p, n) => ({ o: p, n, d: V.dot(n, p) });
       if (!d.moved) this.showDir(o);
+      const mag = this.app.view.magnet !== false && !ev.altKey, grid = mag && this.app.view.snapGrid; // 关掉自动吸附就完全随手，也不按格子跳
+      d.mag = null;
+      const pull = (q, raw, line, plane) => { if (!q || !mag) return q; const m = this.magnet(d, o, raw || q, line, plane); d.mag = m; return m ? m.pos : q; };
       // 沿固定方向移动：手指的位移投影到这个方向上
-      const along = (p0, n) => {
+      const along = (p0, n, plain) => {
         const sd = cam.worldDirToScreen(n), l = Math.hypot(sd[0], sd[1]);
         if (l < 0.12 * cam.scale) { this.flash('这个方向几乎正对着你，先把图转一下再拖'); return null; }
         let s = ((x - d.x0) * sd[0] + (y - d.y0) * sd[1]) / (l * l);
-        if (this.app.view.snapGrid && !ev.altKey) { const st = this.app.view.snapStep || 0.5; s = Math.round(s / st) * st; }
-        return V.addScaled(p0, n, s);
+        const raw = V.addScaled(p0, n, s);
+        if (grid) { const st = this.app.view.snapStep || 0.5; s = Math.round(s / st) * st; }
+        return plain ? V.addScaled(p0, n, s) : pull(V.addScaled(p0, n, s), raw, n);
       };
       const moveFree = (p0) => {
         let q;
@@ -799,19 +803,22 @@
           const l = Math.hypot(sd[0], sd[1]);
           if (l < 1e-6) return null;
           const s = ((x - d.x0) * sd[0] + (y - d.y0) * sd[1]) / (l * l);
-          q = V.addScaled(p0, n, s);
-          if (this.app.view.snapGrid && !ev.altKey) {
+          const raw = q = V.addScaled(p0, n, s);
+          if (grid) {
             const st = this.app.view.snapStep || 0.5;
             const ds = Math.round(s / st) * st;
             q = V.addScaled(p0, n, ds);
           }
+          q = pull(q, raw, n);
         } else {
           q = cam.rayPlane(x, y, planeThrough(p0, wp.n));
           if (!q) return null;
-          if (this.app.view.snapGrid && !ev.altKey) {
+          const raw = q;
+          if (grid) {
             const g = this.gridSnap(q, Object.assign({}, wp, { center: V.add(wp.center || wp.o, V.scale(wp.n, V.dot(V.sub(p0, wp.center || wp.o), wp.n))) }));
             q = g;
           }
+          q = pull(q, raw);
         }
         return q;
       };
@@ -837,7 +844,9 @@
           const r = distToSeg2([x, y], a2, b2);
           let t = def.mode === 'seg' ? r.tc : r.t;
           const len2 = Math.hypot(b2[0] - a2[0], b2[1] - a2[1]);
-          if (!ev.altKey) for (const [f] of FRACS.concat([[0], [1]])) if (Math.abs(t - f) * len2 < 6) t = f;
+          if (mag) for (const [f] of FRACS.concat([[0], [1]])) if (Math.abs(t - f) * len2 < 6) t = f;
+          const on = V.lerp(A, B, t), got = pull(on, null, V.norm(V.sub(B, A)));
+          if (got !== on) { const k = V.dot(V.sub(got, A), V.sub(B, A)) / V.len2(V.sub(B, A)); if (def.mode !== 'seg' || (k >= 0 && k <= 1)) t = k; else d.mag = null; }
           def.t = t;
           break;
         }
@@ -848,7 +857,7 @@
             const n = V.sub(d.dir, V.scale(pl.n, V.dot(d.dir, pl.n)));
             if (V.len(n) < 0.05) { this.flash('这个点只能在它所在的面内移动，不能沿这个方向'); return; }
             q = along(d.v0, V.norm(n));
-          } else q = cam.rayPlane(x, y, pl);
+          } else q = pull(cam.rayPlane(x, y, pl), null, null, pl);
           if (q) { const w = V.sub(q, pl.o); def.u = V.dot(w, pl.u); def.v = V.dot(w, pl.v); }
           break;
         }
@@ -883,14 +892,55 @@
           const base = S.map.get(def.base).v;
           const n = def.plane ? S.ctx.plane(def.plane).n : [0, 0, 1];
           const q = cam.rayPlane(x, y, planeThrough(base, V.norm(V.cross(n, V.cross(cam.F, n)))));
-          if (q) { let s = V.dot(V.sub(q, base), n); if (this.app.view.snapGrid && !ev.altKey) s = Math.round(s / 0.5) * 0.5; def.dist = s; }
+          if (q) { let s = V.dot(V.sub(q, base), n); if (grid) s = Math.round(s / 0.5) * 0.5; def.dist = s; }
           break;
         }
         default: return;
       }
       d.moved = true;
       this.app.live();
-      this.updateStatus(this.describe(o));
+      this.updateStatus(this.describe(o) + (d.mag ? '，吸附到 ' + d.mag.text : ''));
+    }
+    /** 拖着的点动了，会跟着动的对象（不能拿它们当吸附目标） */
+    followers(d, o) {
+      const S = this.S, out = new Set([d.solid || o.id]);
+      for (let go = true; go;) { go = false; for (const x of S.objects) if (!out.has(x.id) && (out.has(x.parent) || S.deps(x).some((i) => out.has(i)))) { out.add(x.id); go = true; } }
+      return out;
+    }
+    /**
+     * 自动吸附：拖动的点在画面上离别的点、线（含棱）、圆很近时，准确停到上面去。点优先于线。
+     * raw 是没有吸附时的位置；line / plane：只能沿这个方向 / 只能在这个面内移动时，只考虑真能到达的位置。
+     */
+    magnet(d, o, raw, line, plane) {
+      const S = this.S, cam = this.app.figs.camOf(o.id), skip = d.skip || (d.skip = this.followers(d, o)), fig = S.figOf(o.id), s = cam.project(raw), R = this.touches && this.touches.size ? 15 : 10;
+      const eps = 1e-7 * (1 + V.len(raw)), b = line && V.add(raw, line);
+      const can = (p) => (line ? G.distPointLine(p, raw, b) < eps : plane ? Math.abs(V.dot(plane.n, V.sub(p, plane.o))) < eps : true);
+      const px = (p) => { const z = cam.project(p); return Math.hypot(z[0] - s[0], z[1] - s[1]); };
+      let best = null, top = Infinity;
+      const put = (x, pos, lim, text) => { const r = px(pos); if (!(r < lim) || !can(pos)) return; const c = r + (V.dist(pos, raw) * cam.scale > r + 3 ? 4 : 0); if (c < top) { top = c; best = { id: x.id, pos, text: text || this.shortName(x.id) }; } }; // 画面上一样近时，取真正离得近的
+      const list = S.objects.filter((x) => x.v && !x.err && !x.hidden && !skip.has(x.id) && S.figOf(x.id) === fig && this.pickable(x.id));
+      for (const x of list) if (x.type === 'point') put(x, x.v, R);
+      if (best) return best;
+      for (const x of list) {
+        if (SG.LINE_TYPES.has(x.type)) {
+          if (o.def.kind === 'onLine' && V.len(V.cross(V.norm(V.sub(x.v.b, x.v.a)), line)) < 1e-9) continue; // 自己所在的线
+          const A = x.v.a, D = V.sub(x.v.b, A), inside = (t) => (x.type === 'line' || t >= -1e-9) && (x.type !== 'segment' || t <= 1 + 1e-9);
+          if (line) { const r = G.lineLine(raw, b, A, x.v.b); if (!r.parallel && inside(r.t)) put(x, r.q, R); continue; }
+          if (plane && Math.abs(V.dot(plane.n, V.norm(D))) > 1e-9) { const r = G.linePlane(A, x.v.b, plane); if (r && inside(r.t)) put(x, r.p, R); continue; }
+          const a2 = cam.project(A), b2 = cam.project(x.v.b), L = Math.hypot(b2[0] - a2[0], b2[1] - a2[1]);
+          if (L < 3) continue;
+          let t = ((s[0] - a2[0]) * (b2[0] - a2[0]) + (s[1] - a2[1]) * (b2[1] - a2[1])) / (L * L);
+          if (x.type === 'segment') t = Math.max(0, Math.min(1, t)); else if (x.type === 'ray') t = Math.max(0, t);
+          const half = x.type === 'segment' && Math.abs(t - 0.5) * L < 7;
+          put(x, V.addScaled(A, D, half ? 0.5 : t), R * 0.8, half ? this.shortName(x.id) + ' 的中点' : '');
+        } else if (x.type === 'circle' && !line && x.v.r > 0) {
+          const C = x.v, on = (g) => V.add(C.c, V.add(V.scale(C.u, C.r * Math.cos(g)), V.scale(C.v, C.r * Math.sin(g))));
+          let g = 0, m = Infinity, w = Math.PI / 36;
+          for (let i = 0; i < 72; i++) { const r = px(on(i * w)); if (r < m) { m = r; g = i * w; } }
+          if (m < 60) { for (let i = 0; i < 24; i++) { w /= 2; const l = px(on(g - w)), r = px(on(g + w)); if (l < m && l <= r) { m = l; g -= w; } else if (r < m) { m = r; g += w; } } put(x, on(g), R * 0.8); }
+        }
+      }
+      return best;
     }
     /** 鼠标处在球面上的方向（前半球；在球外则取轮廓上最近处） */
     sphereDir(x, y, c, R) {
@@ -932,7 +982,7 @@
         this.app.canvas.parentElement.appendChild(el);
       }
       const d = this.dirs.get(o.id), v = this.dirVec(o), l = v && d.line && this.S.map.get(d.line);
-      const key = [o.id, o.name, v && JSON.stringify(d), l && this.S.displayName(l), this.pickDir].join();
+      const key = [o.id, o.name, v && JSON.stringify(d), l && this.S.displayName(l), this.pickDir, this.app.view.magnet !== false].join();
       if (this.dirFor === o.id && el._key === key) return;
       this.dirFor = o.id;
       el._key = key;
@@ -943,11 +993,19 @@
         B('随手移动', !v && !this.pickDir, () => this.setDir(o, null), '跟着手指走，和平时一样'),
         ...['x', 'y', 'z'].map((a) => B('只沿 ' + a + ' 轴', !!v && d.axis === a, () => this.setDir(o, { axis: a }))),
         B(this.pickDir ? '请点一条线…' : l ? '平行于 ' + this.S.displayName(l) : '平行于一条线…', !!l || !!this.pickDir, () => { this.pickDir = this.pickDir ? null : o.id; this.showDir(o); if (this.pickDir) UI.toast('在图上点一条线，' + (o.name || '这个点') + ' 就只能沿平行于它的方向移动', '', 4000); }, '在图上点一条线作为方向'));
+      el.append(h('label', { class: 'mag', title: '拖到别的点、线附近时自动停到上面。按住 Alt 可以临时不吸附' }, h('input', { type: 'checkbox', checked: this.app.view.magnet !== false, onchange: (e) => this.setMagnet(e.target.checked) }), '自动吸附'));
       el.classList.remove('hidden');
+      if (SG.Motion && SG.Motion.place) SG.Motion.place();
     }
+    setMagnet(on) { this.app.view.magnet = on; this.app.saveSettings(); this.app.emit('magnet'); const o = this.dirFor && this.S.map.get(this.dirFor); if (o) this.showDir(o); }
     hideDir() { this.pickDir = null; if (this.dirFor) { this.dirFor = null; this.dirEl._key = null; this.dirEl.classList.add('hidden'); this.app.render(); } }
     /** 画布最上层：移动方向的参考线、截面图的缩放框 */
     overlay(ctx) {
+      const mg = this.drag && this.drag.kind === 'point' && this.drag.mag;
+      if (mg) { // 吸附住了：画个圈
+        const p = this.app.figs.camOf(this.drag.id).project(mg.pos);
+        ctx.save(); ctx.strokeStyle = '#2f6beb'; ctx.lineWidth = 2; ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.arc(p[0], p[1], 10, 0, 7); ctx.stroke(); ctx.globalAlpha = 0.16; ctx.fillStyle = '#2f6beb'; ctx.fill(); ctx.restore();
+      }
       const S = this.S, o = this.dirFor && S.map.get(this.dirFor), v = o && o.v && this.dirVec(o);
       if (v) {
         const cam = this.app.figs.camOf(o.id), p = cam.project(o.v), s = cam.worldDirToScreen(v), l = Math.hypot(s[0], s[1]);

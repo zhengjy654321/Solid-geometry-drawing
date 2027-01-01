@@ -147,9 +147,9 @@
   const checks = document.getElementById('viewChecks');
   function buildChecks() {
     checks.innerHTML = '';
-    const items = [['axes', '坐标轴'], ['axisNumbers', '坐标轴刻度数字'], ['ground', '底面网格'], ['grid3d', '立体网格（三个坐标面）'], ['coords', '显示点的坐标'], ['workGrid', '工作面网格'], ['figBox', '图形外框（选中、旋转时闪一下）'], ['showDots', '顶点圆点']];
+    const items = [['axes', '坐标轴'], ['axisNumbers', '坐标轴刻度数字'], ['ground', '底面网格'], ['grid3d', '立体网格（三个坐标面）'], ['coords', '显示点的坐标'], ['workGrid', '工作面网格'], ['figBox', '图形外框（选中、旋转时闪一下）'], ['showDots', '顶点圆点'], ['magnet', '拖动点时自动吸附到点、线']];
     for (const [k, label] of items) {
-      checks.appendChild(h('label', null, h('input', { type: 'checkbox', checked: app.view[k] !== false && !!app.view[k], onchange: (e) => { app.view[k] = e.target.checked; app.saveSettings(); if (k === 'workGrid') buildToolOpts(); app.render(); } }), label));
+      checks.appendChild(h('label', null, h('input', { type: 'checkbox', checked: app.view[k] !== false && !!app.view[k], onchange: (e) => { app.view[k] = e.target.checked; app.saveSettings(); if (k === 'workGrid') buildToolOpts(); if (k === 'magnet') app.ui.setMagnet(e.target.checked); app.render(); } }), label));
     }
     checks.appendChild(h('div', { class: 'sep' }));
     checks.appendChild(h('div', { class: 'row', style: { color: 'var(--muted)' } }, '被遮挡的线：'));
@@ -157,6 +157,7 @@
       checks.appendChild(h('label', null, h('input', { type: 'radio', name: 'hidmode', checked: app.view.hiddenMode === k, onchange: () => { app.view.hiddenMode = k; app.saveSettings(); app.render(); } }), label));
     }
   }
+  app.on('magnet', () => buildChecks());
   /** 菜单超出屏幕右边时往左挪 */
   function fitMenu(dd) {
     const m = dd.querySelector('.dd-menu');

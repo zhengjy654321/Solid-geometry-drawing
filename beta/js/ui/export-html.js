@@ -26,7 +26,7 @@
 
   function data(app) {
     const d = JSON.parse(JSON.stringify(app.fileData())), v = {}, pb = app.problem;
-    for (const k of ['axes', 'axisNumbers', 'ground', 'grid3d', 'coords', 'workGrid', 'showDots', 'hiddenMode', 'fontSize', 'lineScale', 'upright', 'gridStep', 'turnAll']) if (app.view[k] !== undefined) v[k] = app.view[k];
+    for (const k of ['axes', 'axisNumbers', 'ground', 'grid3d', 'coords', 'workGrid', 'showDots', 'hiddenMode', 'fontSize', 'lineScale', 'upright', 'gridStep', 'turnAll', 'magnet', 'snapGrid', 'snapStep']) if (app.view[k] !== undefined) v[k] = app.view[k];
     return { file: d, view: v, name: app.baseName(), logo: document.querySelector('#topbar .brand svg').outerHTML, fileName: app.fileName || null, images: ((pb && pb.images) || []).map((i) => i && i.dataUrl).filter(Boolean), home: /^http/.test(location.protocol) ? location.origin + location.pathname.replace(/index\.html$/, '') : 'https://zhengjy654321.github.io/Solid-geometry-drawing/beta/', size: [app.canvas.clientWidth, app.canvas.clientHeight] };
   }
   async function build(app) {

@@ -249,8 +249,10 @@ body.board-dark #zoomctl { background: rgba(12, 30, 24, .74); border-color: rgba
 body.board-dark :is(#toolopts, #viewctl, #flyout, #penbar) input[type=checkbox]:not(:checked) { background-color: rgba(255, 255, 255, .15); } body.board-dark :is(#toolopts, #viewctl) input[type=checkbox]:checked { background-color: #2f6feb; }
 body.board.side-hidden #boardrail { border-radius: 14px 0 0 14px; opacity: .92; }
 
+#dirpanel .mag { display: flex; align-items: center; gap: 6px; padding: 5px 2px 1px; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+
 /* ---------------- 窄屏 */
-@media (min-width: 701px) { body :is(#quickbar, #joystick), body.board.pen-hand :is(#quickbar, #joystick), body.board.pen-hand:not(.pen-on) :is(#quickbar, #joystick) { bottom: var(--qb); } #stage:has(#viewctl.closed) #quickbar, body:not(.board) #stage:has(#viewctl.closed) #penbar { right: 128px; } }
+@media (min-width: 701px) { body :is(#quickbar, #joystick), body.pen-hand :is(#quickbar, #joystick), body.board.pen-hand :is(#quickbar, #joystick), body.board.pen-hand:not(.pen-on) :is(#quickbar, #joystick) { bottom: var(--qb); } #stage:has(#viewctl.closed) #quickbar, body:not(.board) #stage:has(#viewctl.closed) #penbar { right: 128px; } }
 body.board.pen-vis:not(.pen-on) #status { bottom: var(--st); }
 #topbar.t1 :is([data-act=new], [data-act=open], [data-act=save], [data-act=fit], .group > .dropdown > .dd-toggle)::before { display: none; }
 #topbar.t2 button { padding-left: 7px; padding-right: 7px; } #topbar.t2 .group { padding: 0 3px; }

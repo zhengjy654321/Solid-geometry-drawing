@@ -137,9 +137,22 @@
       if (board) { v.pen = 12; v.st = pen ? 12 + pen + GAP : 8; v.qb = st ? v.st + st + GAP : pen ? 12 + pen + GAP : 12; }
       else { v.st = 8; v.pen = st ? 8 + st + GAP : 12; v.qb = pen ? v.pen + pen + GAP : v.pen; }
       for (const k in v) stage.style.setProperty('--' + k, v[k] + 'px');
+      over();
     };
+    /** 右上角的"移动方向"面板：窄屏时排在画笔条和多选条下面；高度不够、会压到视角面板时挪到它左边 */
+    const over = () => {
+      const dp = $('dirpanel');
+      if (!dp || !dp.offsetWidth) return;
+      dp.style.top = dp.style.right = '';
+      const box = (id) => { const e = $(id); return e && e.offsetWidth ? { l: e.offsetLeft, t: e.offsetTop, r: e.offsetLeft + e.offsetWidth, b: e.offsetTop + e.offsetHeight } : null; }, me = () => box('dirpanel'), hit = (a, b) => a && b && Math.min(a.r, b.r) - Math.max(a.l, b.l) > 0 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 0;
+      const under = () => { for (const id of ['penbar', 'pickbar', 'penbar']) { const b = box(id); if (b && b.t < stage.clientHeight / 2 && hit(me(), b)) dp.style.top = b.b + GAP + 'px'; } };
+      under();
+      const vc = box('viewctl');
+      if (hit(me(), vc) && vc.l - GAP - dp.offsetWidth > 8) { dp.style.right = stage.clientWidth - vc.l + GAP + 'px'; under(); }
+    };
+    SG.Motion.place = place;
     const ro = new ResizeObserver(place);
-    for (const id of ['status', 'penbar']) if ($(id)) ro.observe($(id));
+    for (const id of ['status', 'penbar', 'viewctl', 'pickbar', 'stage']) if ($(id)) ro.observe($(id));
     app.on('board', place);
     place();
   }

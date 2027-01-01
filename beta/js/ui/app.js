@@ -19,7 +19,7 @@
     once: {}, // 用完自动退出的工具
     view: {
       fontSize: 17, lineScale: 1, hiddenMode: 'dashed', gridStep: 1, gridExtent: 5,
-      snapGrid: true, snapStep: 0.5, showDots: true, labelNew: false, exportHud: true,
+      snapGrid: true, magnet: true, snapStep: 0.5, showDots: true, labelNew: false, exportHud: true,
       axes: false, axisNumbers: false, ground: false, grid3d: false, coords: false, workGrid: true, figBox: true, turnAll: false,
     },
   };
