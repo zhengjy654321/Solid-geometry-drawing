@@ -25,6 +25,8 @@ set -e
 adb install old.apk; open; sleep 8
 adb install -r Sogeo.apk; echo "✓ 能直接盖在旧版上"; adb shell dumpsys package $P | grep "versionName\|versionCode"
 set +e
+adb shell am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:$P > /dev/null; sleep 4; shot 图标
+adb shell am force-stop $P; adb shell screenrecord --time-limit 9 --size 540x1200 /sdcard/s.mp4 & sleep 1; adb shell am start -n $P/.MainActivity > /dev/null; wait; adb pull /sdcard/s.mp4 shots/start.mp4 > /dev/null 2>&1
 adb logcat -c; open; sleep 12; shot 打开; want 能打开 $P
 tap 官网; sleep 5; shot 点官网; want "点官网跳到浏览器" "chrome\|browser\|ResolverActivity"
 open; tap 确认; shot 关掉公告
