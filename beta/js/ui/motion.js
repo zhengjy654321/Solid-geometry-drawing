@@ -25,6 +25,7 @@
    */
   const last = new Map();
   function drop(box, sel, key) {
+    if (!box) return;
     const el = document.createElement('i');
     el.className = 'drop';
     let cur = (key && last.get(key)) || null, to = cur, from = null, t0 = 0, raf = 0, vert = false, thin = 0, s0 = 0, sq = 0;
@@ -152,7 +153,11 @@
     // 画笔工具条每次都会重建：重新装上，从原来的位置接着滑
     const bar = document.getElementById('penbar');
     if (bar) {
-      const fix = () => { const r = bar.querySelector('.pr'); if (r && !r._drop) { r._drop = true; drop(r, 'button.on:not(.dock)', 'pen'); } };
+      // 第一排放不下时：先缩间距，再把撤销、清空、退出换成图标，不让图钉自己掉到下一行
+      const tight = () => { const r = bar.querySelector('.pr'), L = ['p1', 'p2', 'p3']; bar.classList.remove(...L); if (!r || !r.offsetWidth) return; const two = () => { const b = [...r.querySelectorAll('button')]; return b.length && b[b.length - 1].offsetTop > b[0].offsetTop + 8; }; for (const c of L) { if (!two()) break; bar.classList.add(c); } };
+      new ResizeObserver(tight).observe(bar.parentElement);
+      const vc = document.getElementById('viewctl'); if (vc) new ResizeObserver(tight).observe(vc);
+      const fix = () => { tight(); const r = bar.querySelector('.pr'); if (r && !r._drop) { r._drop = true; drop(r, 'button.on:not(.dock)', 'pen'); } };
       new MutationObserver(fix).observe(bar, { childList: true });
       fix();
     }

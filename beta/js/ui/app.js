@@ -562,6 +562,8 @@
     }
     loadData(data, keepUndo) {
       const snap = this.snapshot();
+      this.docNo = (this.docNo || 0) + 1; // 换了一张图：还没回答完的 AI 不会画到新图上
+      if (SG.Archive) SG.Archive.setArc(this, null);
       try {
         const sc = data.scene || data;
         if (!sc.objects) throw new Error('文件格式不正确');

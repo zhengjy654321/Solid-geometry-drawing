@@ -53,6 +53,8 @@
         close(b.value);
       };
       box.appendChild(h('h3', null, title));
+      box.appendChild(h('button', { class: 'mx', title: '关闭 (Esc)', 'aria-label': '关闭', onclick: () => close(null) }, '✕'));
+      body.classList.add('mbody'); // 标题、叉和底部按钮固定，只有中间滚动
       box.appendChild(body);
       const foot = h('div', { class: 'foot' });
       for (const b of buttons || [{ label: '关闭', value: null }]) foot.appendChild(h('button', { class: b.primary ? 'primary' : '', onclick: () => fire(b) }, b.label));
@@ -60,7 +62,7 @@
       m.classList.remove('hidden');
       m.onclick = (e) => { if (e.target === m) close(null); };
       document.addEventListener('keydown', onKey, true);
-      const first = box.querySelector('input, select, textarea');
+      const first = body.querySelector('input, select, textarea');
       if (first) setTimeout(() => { first.focus(); if (first.select) first.select(); }, 30);
     });
   }

@@ -693,5 +693,5 @@
     }
   }
 
-  SG.Panels = { confirmRemove, renderProps, renderObjects, renderMeasures, describeDef, Anim, solveDialog, evalExpr };
+  SG.Panels = { valueLine, confirmRemove, renderProps, renderObjects, renderMeasures, describeDef, Anim, solveDialog, evalExpr };
 })(globalThis.SG = globalThis.SG || {});

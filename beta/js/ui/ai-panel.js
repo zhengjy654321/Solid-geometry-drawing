@@ -33,7 +33,7 @@
     constructor(app) {
       this.app = app;
       this.pane = document.getElementById('pane-ai');
-      this.busy = null;
+      this.runs = new Map(); // 正在回答的：对话 id → { ctrl, el, … }，切到别的对话也继续
       this.showList = false;
       const st = UI.LS.get('sg.chats', null) || {};
       this.chats = Array.isArray(st.list) ? st.list : [];
@@ -43,6 +43,7 @@
     }
     get cfg() { return this.app.settings.ai; }
     get chat() { return this.chats.find((c) => c.id === this.curId) || null; }
+    get busy() { const r = this.runs.get(this.curId); return r ? r.ctrl : null; }
     get mode() { return this.cfg.mode === 'chat' ? 'chat' : 'draw'; }
 
     saveChats() {
@@ -251,13 +252,26 @@
     renderLog() {
       this.log.innerHTML = '';
       const c = this.chat;
+      if (c) delete c.unread;
+      this.syncRuns();
       if (!c || !c.items.length) { this.welcome(); return; }
       for (const it of c.items) {
         if (it.k === 'user') this.add('user', it.text);
         else if (it.k === 'ai') { const body = h('div'); this.add('ai', body); this.renderAI(it, body); }
         else this.sys(it.text);
       }
+      const r = this.runs.get(c.id); // 还没答完：接着显示
+      if (r) { this.log.appendChild(r.el); r.live.flush(); this.log.scrollTop = this.log.scrollHeight; }
     }
+    /** 发送按钮、“记录”上的小点 */
+    syncRuns() {
+      this.sendBtn.textContent = this.busy ? '停止' : '发送';
+      const other = [...this.runs.keys()].some((id) => id !== this.curId), un = this.chats.some((c) => c.unread && c.id !== this.curId);
+      this.btnList.classList.toggle('run', other && !un); this.btnList.classList.toggle('unread', un);
+      this.btnList.title = un ? '对话记录：有回答好了的' : other ? '对话记录：还有对话正在回答' : '对话记录';
+      if (this.showList) this.renderList();
+    }
+    stopChat(id) { const r = this.runs.get(id); if (r) r.ctrl.abort(); }
     /** AI 回复的显示（实时与重新打开记录时共用）；fix 为"让 AI 修正"的回调（仅实时） */
     renderAI(it, body, fix) {
       body.innerHTML = '';
@@ -274,6 +288,7 @@
       const cmds = it.cmds || [];
       if (cmds.length) body.appendChild(h('details', null, h('summary', null, '作图指令（' + cmds.length + ' 条）'), h('pre', null, JSON.stringify(cmds, null, 1))));
       if (it.ctls && it.ctls.length) body.appendChild(h('details', null, h('summary', null, '控件（' + it.ctls.length + ' 个）'), h('pre', null, JSON.stringify(it.ctls, null, 1))));
+      if (it.wait) body.appendChild(h('div', null, h('div', { class: 'note' }, '回答的时候画布已经换成了别的图，所以没有自动画。'), h('div', { class: 'btnrow' }, h('button', { class: 'primary', onclick: () => { const n = this.handleReply(it.wait, it.think); delete it.wait; Object.assign(it, n); this.saveChats(); this.renderLog(); } }, '画到现在的画布上'))));
       if (it.ok) body.appendChild(h('div', { class: 'res-ok' }, it.ok));
       if (it.ctlOk) {
         body.appendChild(h('div', { class: 'res-ok' }, it.ctlOk, ' ',
@@ -287,7 +302,6 @@
 
     // ---------------------------------------------------------- 对话记录
     newChat() {
-      if (this.busy) this.busy.abort();
       const c = this.chat;
       if (c && !c.items.length) this.chats = this.chats.filter((x) => x !== c);
       this.curId = null;
@@ -297,22 +311,22 @@
       this.input.focus();
     }
     openChat(id) {
-      if (this.busy) this.busy.abort();
       this.curId = id;
       this.saveChats();
       this.closeList();
       this.renderLog();
     }
     deleteChat(id) {
+      this.stopChat(id);
       this.chats = this.chats.filter((c) => c.id !== id);
-      if (this.curId === id) { if (this.busy) this.busy.abort(); this.curId = null; this.renderLog(); }
+      if (this.curId === id) { this.curId = null; this.renderLog(); }
       this.saveChats();
       this.renderList();
     }
     async clearChats() {
       const ok = await UI.modal('清空对话记录', h('div', null, '确定删除全部 ' + this.chats.length + ' 条对话记录吗？此操作不能撤销。'), [{ label: '取消', value: false }, { label: '全部删除', primary: true, value: true }]);
       if (!ok) return;
-      if (this.busy) this.busy.abort();
+      for (const id of this.runs.keys()) this.stopChat(id);
       this.chats = [];
       this.curId = null;
       this.saveChats();
@@ -346,25 +360,25 @@
         const n = c.items.filter((x) => x.k === 'user').length;
         L.appendChild(h('div', { class: 'ai-chat' + (c.id === this.curId ? ' cur' : ''), onclick: () => this.openChat(c.id) },
           h('div', { class: 'ai-chat-t' }, c.title || '（无标题）'),
-          h('div', { class: 'ai-chat-m' }, fmt(c.time) + ' · ' + n + ' 条提问'),
+          h('div', { class: 'ai-chat-m' }, fmt(c.time) + ' · ' + n + ' 条提问', this.runs.has(c.id) ? h('span', { class: 'ai-run' }, '正在回答…') : c.unread ? h('span', { class: 'ai-new' }, '回答好了') : null),
           h('button', { class: 'ai-chat-x', title: '删除这条记录', onclick: (e) => { e.stopPropagation(); this.deleteChat(c.id); } }, '✕')));
       }
     }
 
     // ---------------------------------------------------------- 发送
-    async send(text, fixOf) {
+    async send(text, fixOf, chat) { // chat：在哪个对话里发（自动重画时用），默认当前对话
+      if (!chat && this.busy) { this.busy.abort(); return; } // 按钮此时是“停止”，输入框空着也要能停
       text = (text || this.input.value).trim();
       if (!text) return;
-      if (this.busy) { this.busy.abort(); return; }
       const cfg = this.cfg, app = this.app;
       if (!SG.Keys.has(cfg)) { this.welcome(); openSettings(app, 'ai'); return; }
       const board = this.boardOn(), figs = this.figIds();
       const model = this.modelSel.get() || (cfg.think ? cfg.modelThink : cfg.modelFast);
       if (!model) { UI.toast('请先选择模型', 'err'); return; }
       if (board && !this.canSee(model)) { UI.toast('这个模型看不了图片，请换一个能看图的，或取消“附带板书”', 'err'); return; }
-      if (this.showList) this.closeList();
-      const mode = this.mode;
-      const c = this.ensureChat();
+      if (this.showList && !chat) this.closeList();
+      const mode = chat ? 'draw' : this.mode;
+      const c = chat || this.ensureChat(), here = () => this.curId === c.id;
       if (!c.items.length) this.log.innerHTML = '';
       if (!fixOf) {
         this.input.value = '';
@@ -382,15 +396,18 @@
       const think = h('div', { class: 'think' });
       const det = h('details', { open: true }, h('summary', null, '思考过程'), think);
       const body = h('div', null, '…');
-      this.add('ai', det, body);
+      const el = h('div', { class: 'msg ai' }, det, body);
+      if (here()) { this.log.appendChild(el); this.log.scrollTop = this.log.scrollHeight; }
       det.style.display = 'none';
       const live = UI.stream(think);
       det.addEventListener('toggle', () => live.flush());
       const ctrl = new AbortController();
-      this.busy = ctrl;
-      this.sendBtn.textContent = '停止';
+      const run = { ctrl, el, live }, doc = app.docNo;
+      this.runs.set(c.id, run);
+      this.saveChats();
+      this.syncRuns();
+      const over = () => { if (this.runs.get(c.id) === run) this.runs.delete(c.id); this.syncRuns(); };
       const t0 = Date.now();
-      const chatId = c.id;
       let res, mdLatest = '', mdTimer = null, mdGap = 300, said = 0;
       const bottom = () => this.log.scrollTop + this.log.clientHeight >= this.log.scrollHeight - 60; // 用户往上翻看时不拉回去
       try {
@@ -402,7 +419,7 @@
             if (mode === 'chat' && content) {
               // 边生成边显示：限制刷新频率，每次把已收到的全部内容重新渲染
               mdLatest = content;
-              if (!mdTimer) mdTimer = setTimeout(() => { mdTimer = null; if (!body.isConnected) return; const t1 = performance.now(), stick = bottom(); body.className = 'md chat-text'; body.innerHTML = SG.MD.render(mdLatest); if (stick) this.log.scrollTop = 1e7; mdGap = Math.max(300, (performance.now() - t1) * 12); }, mdGap); // 回答越长隔得越久
+              if (!mdTimer) mdTimer = setTimeout(() => { mdTimer = null; const t1 = performance.now(), stick = bottom(); body.className = 'md chat-text'; body.innerHTML = SG.MD.render(mdLatest); if (stick) this.log.scrollTop = 1e7; mdGap = Math.max(300, (performance.now() - t1) * 12); }, mdGap); // 回答越长隔得越久
             } else if (Date.now() - said > 400) {
               said = Date.now();
               const stick = bottom();
@@ -413,35 +430,43 @@
         });
       } catch (e) {
         clearTimeout(mdTimer); mdTimer = 1; // 阻止之后的渲染
-        this.busy = null;
-        this.sendBtn.textContent = '发送';
+        over();
         body.className = '';
         if (e.name === 'AbortError') { body.textContent = '已停止。'; return; }
+        if (!here()) { c.items.push({ k: 'sys', text: '请求失败：' + e.message }); c.unread = true; this.saveChats(); this.syncRuns(); UI.toast('“' + (c.title || '对话') + '”请求失败', 'err'); return; }
         body.innerHTML = '';
         body.appendChild(h('span', { class: 'res-err' }, '请求失败：' + e.message));
         return;
       }
       clearTimeout(mdTimer); mdTimer = 1;
-      this.busy = null;
-      this.sendBtn.textContent = '发送';
+      over();
       body.className = '';
-      if (this.curId !== chatId) return; // 已切换到别的对话
+      if (!this.chats.includes(c)) return; // 这个对话已经删掉了
       det.remove();
       const ctx = withProblem ? '（当时的题目与图形已省略）\n' : '（当时的图形已省略）\n';
       c.hist.push({ role: 'user', content: ctx + request }, { role: 'assistant', content: res.content });
       c.time = Date.now();
       const it = mode === 'chat'
         ? { k: 'ai', mode: 'chat', text: res.content, think: res.reasoning || '' }
+        : doc !== app.docNo ? this.holdReply(res.content, res.reasoning) // 画布已经换成别的图了：先不画
         : this.handleReply(res.content, res.reasoning, figs[0], fixOf ? null : text + (withProblem && !app.S.objects.length ? '\n' + SG.Problem.infoText(app.problem.info) : ''));
       c.items.push(it);
+      if (!here() && !it.auto) { c.unread = true; UI.toast('“' + (c.title || '对话') + '”' + (it.wait ? '回答好了，画布已经换了，没有自动画' : it.ok ? '回答好了，已经画到图上' : '回答好了'), 'ok', 4000); }
       this.saveChats();
+      this.syncRuns();
       const base = fixOf || text;
       this.renderAI(it, body, (msg) => this.send(msg, base));
       if (it.auto) { // 画法不合要求：自动让它重画一次
         body.appendChild(h('div', { class: 'note' }, '画法不合要求，正在自动让 AI 重画…'));
-        this.send('你给出的图不合要求：' + it.err + '\n画布仍然是空的，请重新给出完整的指令。', base);
+        this.send('你给出的图不合要求：' + it.err + '\n画布仍然是空的，请重新给出完整的指令。', base, c);
       }
-      this.log.scrollTop = this.log.scrollHeight;
+      if (here()) this.log.scrollTop = this.log.scrollHeight;
+    }
+    /** 回答到了，但画布已经换成别的图：只记下来，由用户决定画不画 */
+    holdReply(content, reasoning) {
+      const it = { k: 'ai', mode: 'draw', think: reasoning || '' };
+      try { const d = SG.AIPrompt.parseReply(content); it.text = d.message || ''; it.thought = d.thought || ''; it.cmds = d.commands || []; it.ctls = d.controls || []; if (it.cmds.length || it.ctls.length) it.wait = content; } catch (e) { it.parseErr = e.message; it.raw = content; }
+      return it;
     }
 
     /** 作图模式：解析并执行 AI 的回复，返回要保存的记录 */

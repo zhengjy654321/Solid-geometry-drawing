@@ -186,5 +186,5 @@
     return out.join('\n');
   }
 
-  SG.Backend = { draw, toSVG, contentBox, mix };
+  SG.Backend = { draw, toSVG, contentBox, mix, ccw, font, drawItem, sphereStops };
 })(globalThis.SG = globalThis.SG || {});

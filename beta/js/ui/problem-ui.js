@@ -68,14 +68,14 @@
     det.addEventListener('toggle', () => live.flush());
     return {
       el,
-      start(msg) { el.classList.remove('hidden'); status.className = 'pb-status'; status.textContent = msg; live.clear(); t0.said = 0; det.style.display = 'none'; t0.v = Date.now(); },
+      start(msg) { el.classList.remove('hidden'); status.className = 'pb-status'; status.textContent = msg; live.clear(); t0.said = 0; det.style.display = 'none'; t0.v = Date.now(); el.scrollIntoView({ block: 'nearest' }); },
       delta(msg, { content, reasoning }) {
         if (reasoning) { if (det.style.display) det.style.display = ''; live.set(reasoning); }
         if (Date.now() - t0.said < 400) return;
         t0.said = Date.now();
         status.textContent = msg + '（' + Math.round((Date.now() - t0.v) / 1000) + ' 秒' + (content ? '，已生成 ' + content.length + ' 字' : reasoning ? '，思考中' : '') + '）';
       },
-      error(msg) { el.classList.remove('hidden'); status.className = 'pb-status err'; status.textContent = msg; },
+      error(msg) { el.classList.remove('hidden'); status.className = 'pb-status err'; status.textContent = msg; el.scrollIntoView({ block: 'nearest' }); },
       ok(msg) { el.classList.remove('hidden'); status.className = 'pb-status ok'; status.textContent = msg; },
     };
   }
@@ -138,6 +138,8 @@
       this.box.className = 'modal-box wide';
       this.box.innerHTML = '';
       this.box.appendChild(h('h3', null, title));
+      this.box.appendChild(h('button', { class: 'mx', title: '关闭 (Esc)', 'aria-label': '关闭', onclick: () => this.close() }, '✕'));
+      body.classList.add('mbody');
       this.box.appendChild(body);
       this.foot = h('div', { class: 'foot' }, buttons.map((b) => h('button', { class: b.primary ? 'primary' : '', onclick: b.onClick }, b.label)));
       this.box.appendChild(this.foot);
@@ -351,40 +353,17 @@
   }
 
   // ================================================================ 新建对话框
-  // ================================================================ 题目历史记录（保存在本机浏览器）
-  const HIST_KEY = 'sg.problemHistory', HIST_MAX = 15;
-  function addHistory(app, info) {
-    const list = UI.LS.get(HIST_KEY, []).filter((x) => x && x.data);
-    const title = (info.title || '').trim() || (info.text || info.solid || '').replace(/\s+/g, ' ').slice(0, 40) || '未命名题目';
-    list.unshift({ id: 'ph' + Date.now().toString(36), time: Date.now(), title, data: app.fileData() });
-    // 存不下时逐条删掉最旧的记录
-    for (let n = Math.min(list.length, HIST_MAX); n > 0; n--) {
-      try { localStorage.setItem(UI.LS.key(HIST_KEY), JSON.stringify(list.slice(0, n))); return; } catch (e) { /* 继续删减 */ }
-    }
-  }
-  function openHistory(app) {
-    const box = h('div', { class: 'ph-list' });
-    const render = () => {
-      const list = UI.LS.get(HIST_KEY, []);
-      box.innerHTML = '';
-      if (!list.length) { box.appendChild(h('div', { class: 'note', style: { padding: '20px 0', textAlign: 'center' } }, '还没有历史题目。用"从题目新建"生成过的题目会自动保存在这里（最多 ' + HIST_MAX + ' 道）。')); return; }
-      const fmt = (t) => { const d = new Date(t), p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
-      for (const it of list) {
-        box.appendChild(h('div', { class: 'ph-item' },
-          h('div', { class: 'ph-main', onclick: () => { document.getElementById('modal').classList.add('hidden'); app.loadData(it.data); UI.toast('已打开：' + it.title, 'ok'); } },
-            h('b', null, it.title), h('small', null, fmt(it.time))),
-          h('button', { class: 'btn danger', title: '删除这条记录', onclick: () => { UI.LS.set(HIST_KEY, UI.LS.get(HIST_KEY, []).filter((x) => x.id !== it.id)); render(); } }, '✕')));
-      }
-    };
-    render();
-    UI.modal('历史题目', h('div', null, h('div', { class: 'note' }, '单击打开（当前画布会被替换，可以撤销）。'), box), [{ label: '关闭', value: null }]);
-  }
+  // 从题目新建的自动进历史记录（见 archive.js）
+  function addHistory(app, info) { SG.Archive.save(app, (info.title || '').trim() || (info.text || info.solid || '').replace(/\s+/g, ' ').slice(0, 40) || '未命名题目', 'auto'); }
+  const openHistory = (app) => { SG.Archive.open(app); };
 
   function openNew(app, wizardHolder) {
     const card = (icon, title, desc, fn) => h('button', { class: 'pb-card', onclick: fn }, h('div', { class: 'pb-card-ic' }, icon), h('div', null, h('b', null, title), h('small', null, desc)));
     const body = h('div', { class: 'pb-cards' },
-      card('▭', '空白画板', '清空画布，从头开始画（可以撤销）', () => {
-        document.getElementById('modal').classList.add('hidden');
+      card('▭', '空白画板', '清空画布，从头开始画（可以撤销）', async () => {
+        document.querySelector('#modal .foot button').click();
+        if (!(await SG.Archive.guard(app))) return;
+        SG.Archive.setArc(app, null); app.docNo = (app.docNo || 0) + 1;
         app.change('清空', () => { app.S.clear(); app.ink.clear(); });
         app.setWork({ kind: 'xy', h: 0 });
         app.hud.items = [];
@@ -392,12 +371,14 @@
         app.setProblem(null);
         app.fileName = null;
       }),
-      card('✦', '从题目新建', '粘贴题目文字或上传题目图片，AI 识别后由你确认，再自动画图并生成题目控制面板', () => {
+      card('✦', '从题目新建', '粘贴题目文字或上传题目图片，AI 识别后由你确认，再自动画图并生成题目控制面板', async () => {
+        document.querySelector('#modal .foot button').click();
+        if (!(await SG.Archive.guard(app))) return;
         const w = new Wizard(app);
         wizardHolder.current = w;
         w.step1();
       }),
-      card('🕘', '历史题目', '打开以前从题目新建的题目（图形、控制面板一起恢复）', () => openHistory(app)));
+      card('🕘', '历史记录', '打开以前存档的图，以及从题目新建的题目（图形、控制面板一起恢复）', () => { document.querySelector('#modal .foot button').click(); openHistory(app); }));
     UI.modal('新建', body, [{ label: '取消', value: null }]);
   }
 
@@ -539,12 +520,13 @@
       }
       const panel = pb.panel || {};
       const info = pb.info || {};
+      const ro = app.viewOnly; // 导出的网页：只看不改，也不出现 AI 的内容
       pane.appendChild(h('div', { class: 'pp-head' }, h('b', null, panel.title || info.title || '题目'),
         h('span', { style: { flex: 1 } }),
-        h('button', { class: 'btn', title: '修改题目信息后重新生成图形', onclick: () => { const w = new Wizard(app); w.images = pb.images || []; this.wh.current = w; w.step2(JSON.parse(JSON.stringify(info)), true); } }, '修改重做'),
-        h('button', { class: 'btn', title: '关闭题目面板（图形保留）', onclick: () => app.setProblem(null) }, '关闭')));
-      pane.appendChild(h('details', { class: 'pp-text' }, h('summary', null, '题目'), h('div', null, info.text || ''), info.asks ? h('div', { class: 'pp-asks' }, info.asks) : null));
-      for (const w of pb.warnings || []) pane.appendChild(h('div', { class: 'info warn' }, '⚠ ' + w));
+        ro ? null : h('button', { class: 'btn', title: '修改题目信息后重新生成图形', onclick: () => { const w = new Wizard(app); w.images = pb.images || []; this.wh.current = w; w.step2(JSON.parse(JSON.stringify(info)), true); } }, '修改重做'),
+        ro ? null : h('button', { class: 'btn', title: '关闭题目面板（图形保留）', onclick: () => app.setProblem(null) }, '关闭')));
+      pane.appendChild(h('details', { class: 'pp-text', open: !!ro }, h('summary', null, '题目'), h('div', null, info.text || ''), info.asks ? h('div', { class: 'pp-asks' }, info.asks) : null, ro ? (pb.images || []).map((i) => h('img', { class: 'vw-img', src: i.dataUrl, alt: '题目图片' })) : null));
+      if (!ro) for (const w of pb.warnings || []) pane.appendChild(h('div', { class: 'info warn' }, '⚠ ' + w));
 
       // 视角
       const hasFig = pb.figureView || (info.figure && Object.keys(info.figure.points || {}).length >= 3);
@@ -596,7 +578,16 @@
 
       // 最值核实
       const exs = panel.extrema || [];
-      if (exs.length) {
+      if (exs.length && ro) {
+        const box = h('div', { class: 'sec' }, h('h5', null, '最值'));
+        exs.forEach((ex, i) => {
+          const v = ((pb.runtime && pb.runtime.verify) || [])[i];
+          if (!v || !v.res.ok) return;
+          box.appendChild(h('div', { class: 'pp-card' }, h('b', null, (ex.label || '最值') + '（' + (ex.type === 'max' ? '最大' : '最小') + '）'), h('div', null, h('b', null, this.fmtVal(ex, v.res.value)), '（' + ex.params.map((id, k) => this.paramLabel(id) + ' = ' + SG.Exact.fmtNum(v.res.at[k], 4)).join('，') + '）'),
+            h('div', { class: 'btnrow' }, h('button', { onclick: () => this.jumpExtremum(i).catch((e) => UI.toast(e.message, 'err')) }, '跳到这个位置'))));
+        });
+        if (box.children.length > 1) pane.appendChild(box);
+      } else if (exs.length) {
         const box = h('div', { class: 'sec' }, h('h5', null, '最值核实（AI 与程序各算一次）', h('button', { class: 'btn', style: { padding: '1px 8px' }, onclick: () => { this.verifyAll(); this.render(); } }, '重新核实')));
         const ver = (pb.runtime && pb.runtime.verify) || [];
         exs.forEach((ex, i) => {
@@ -618,7 +609,7 @@
       }
 
       // 一键检查
-      if (this.hasProblems() || this.check) {
+      if (!ro && (this.hasProblems() || this.check)) {
         const box = h('div', { class: 'sec pp-check' });
         if (this.hasProblems() && !(this.check && this.check.busy)) {
           box.appendChild(h('button', { class: 'pp-btn danger', onclick: () => this.runCheck() }, h('b', null, '一键检查问题'), h('small', null, '把题目、图形、AI 答案和程序结果一起发给 AI，找出哪里出错')));
@@ -642,9 +633,9 @@
 
       // 参考答案
       const ans = panel.answers || [];
-      if (ans.length || pb.message) {
-        pane.appendChild(h('details', { class: 'pp-text' }, h('summary', null, 'AI 的说明与参考答案'),
-          pb.message ? h('div', null, pb.message) : null,
+      if (ans.length || (pb.message && !ro)) {
+        pane.appendChild(h('details', { class: 'pp-text' }, h('summary', null, ro ? '参考答案' : 'AI 的说明与参考答案'),
+          pb.message && !ro ? h('div', null, pb.message) : null,
           ans.map((a) => h('div', { class: 'pp-ans' }, h('b', null, (a.q || '') + ' '), a.text || ''))));
       }
     }

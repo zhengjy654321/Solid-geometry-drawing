@@ -44,7 +44,7 @@
         const ref = first.has(m) ? m + '@' + k.id : m;
         first.add(m);
         if (see && !s) continue;
-        out.push({ ref, label: (many ? nm + ' ' : '') + l + (twin ? '［' + title(k) + '］' : ''), key: k, model: m, provider: k.provider, see: s });
+        out.push({ ref, label: (k.provider === 'custom' && !many && !k.name ? '' : nm + ' ') + l + (twin ? '［' + title(k) + '］' : ''), key: k, model: m, provider: k.provider, see: s });
       }
     }
     return out;

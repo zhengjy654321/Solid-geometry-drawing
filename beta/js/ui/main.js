@@ -175,9 +175,15 @@
     new: () => SG.ProblemUI.openNew(app, wizard),
     open: () => document.getElementById('fileInput').click(),
     save: () => app.saveFile(),
+    archive: () => SG.Archive.ask(app),
     exportPNG: () => app.exportPNG(),
     exportSVG: () => app.exportSVG(),
     copyPNG: () => app.copyPNG(),
+    exportHTML: () => SG.Export.open(app, 'html'),
+    exportPDF: () => SG.Export.open(app, 'pdf'),
+    exportTikz: () => SG.Export.open(app, 'tikz'),
+    exportAnim: () => SG.Export.open(app, 'anim'),
+    exportMore: () => SG.Export.open(app, 'png'),
     undo: () => app.undo(),
     redo: () => app.redo(),
     viewDefault: () => app.setView(32, 18),
@@ -212,7 +218,7 @@
     const f = e.target.files[0];
     if (!f) return;
     const rd = new FileReader();
-    rd.onload = () => { try { app.loadData(JSON.parse(rd.result)); app.fileName = f.name.replace(/\.json$/i, ''); app.fit(); UI.toast('已打开 ' + f.name, 'ok'); } catch (err) { UI.toast('文件无法解析：' + err.message, 'err'); } };
+    rd.onload = async () => { try { const d = JSON.parse(rd.result); if (!(await SG.Archive.guard(app))) return; app.loadData(d); app.fileName = f.name.replace(/\.json$/i, ''); app.fit(); UI.toast('已打开 ' + f.name, 'ok'); } catch (err) { UI.toast('文件无法解析：' + err.message, 'err'); } };
     rd.readAsText(f);
     e.target.value = '';
   });
@@ -339,6 +345,8 @@
       <p>左侧"画笔"：单指或笔直接书写，双指缩放、平移，笔迹会跟着走。讲完一题，点"移动"（M）把画面往上推，接着抄下一题就行，两道题的图各转各的。想旋转图形或选对象时，点工具条上的"选择"（V），再点"笔"（B）继续写。打开"跟随图形"后，写下的笔记会挂在附近的点或面上，跟着图形一起转；关闭时固定在屏幕上。"圈选"只会选中笔记，圈住后可以拖动、复制、删除、改颜色、开关跟随，或用"改挂到…"换一个点。橡皮有整笔擦、局部擦、圈选擦三种。<b>AI 笔</b>（A）：手写作图要求（如"过 A 作 BC 的垂线"），或手抄一道题，点"✦ 合成图形"，AI 认字后直接画出来；合成过的默认不重发，也可以圈选重发或全部重发。需要先在设置中填好 API Key。笔记随文件一起保存，导出图片时可以选择带不带。</p>
       <h4>黑板模式</h4>
       <p>顶栏"⛶ 黑板"：全屏、深绿板面、白色线条，画笔工具条直接显示在下方，适合大屏讲课。所有颜色会自动调到看得清，退出后恢复原色；右边缘的一条标签（属性、对象、度量、题目、控件、AI）点开就是对应的面板，✕ 收起；其余功能都在右上角"☰ 菜单"里。"⚙ 板面"可以换板面颜色、线条粗细、字母大小。<b>锁定图形</b>：讲完的题用"圈选"圈住（或点一下），点"🔒 锁定"，之后点不中、也转不动，防止误碰；点它左上角的 🔒 解锁。"圈选"圈住普通笔写的字，还可以"转为 AI 笔"。</p>
+      <h4>存档与导出</h4>
+      <p>顶栏"存档"：给现在的图起个名字存进历史记录，以后在"新建 → 历史记录"里打开、改名或删除；新建、打开别的图之前，没存过的会先问一句。"保存"是下载成文件，可以发给别人。"导出"里可以选：图片（透明、黑白、清晰度、只导出选中的）、SVG、PDF、TikZ、GIF / 视频（可以设定从几度转到几度、滑动条从多少到多少，也可以直接录下自己的操作），以及<b>可交互网页</b>——一个文件，对方没网也能转图、拖动点、看数据，但不能改；点右上角"编辑"会跳到这里接着改。</p>
       <h4>AI 助手</h4>
       <p>在"设置"中填好 API Key（默认 DeepSeek，也可以选 MiniMax 官网或千问AI平台上的 MiniMax），在右侧"AI 助手"中选择模式：<b>作图</b>——用文字描述作图要求，例如"过 BD 作与底面成 60° 的平面""做一个滑动条控制 E 的位置"，AI 返回的作图指令会被直接画出（控件放到"控制"标签页），不满意可撤销；<b>对话</b>——和 AI 讨论题目，AI 能看到当前图形但不会作图。勾选"附带当前题目"会把题目信息一并发送。"新对话"开始新的对话，"记录"中可以切换、删除以前的对话。</p>
       <h4>快捷键</h4>
@@ -365,9 +373,11 @@
   buildToolOpts();
   buildChecks();
   const saved = UI.LS.get('sg.autosave', null);
+  const arc = UI.LS.get('sg.arc', null);
   if (saved && saved.scene && saved.scene.objects && (saved.scene.objects.length || (saved.ink && saved.ink.strokes && saved.ink.strokes.length))) {
     app.loadData(saved, false);
     if (!saved.cam) app.fit();
+    SG.Archive.setArc(app, arc);
   } else {
     app.S.recompute();
     app.fit();
@@ -378,4 +388,5 @@
   ui.updateStatus();
   SG.Motion.start(app);
   app.render();
+  SG.ExportHTML.receive(app).catch((e) => console.warn(e));
 })(globalThis.SG = globalThis.SG || {});

@@ -267,17 +267,18 @@
       const app = this.app, pane = this.pane;
       pane.innerHTML = '';
       this.widgets = [];
-      pane.appendChild(h('div', { class: 'pp-head' }, h('b', null, '控制'), h('span', { style: { flex: 1 } }), h('button', { class: 'btn primary', onclick: () => this.add() }, '＋ 新建控件')));
-      pane.appendChild(h('div', { class: 'note', style: { marginBottom: '8px' } }, '在这里放滑动条、按钮、开关和文字。可以自己新建，也可以在"AI 助手"（作图模式）中让 AI 设计，例如"做一个按钮演示 M 从 B 运动到 C"。点 📌 可以上屏到画布左上角。'));
+      const ro = app.viewOnly; // 导出的网页：能拖、能点，不能增删改
+      if (!ro) pane.appendChild(h('div', { class: 'pp-head' }, h('b', null, '控制'), h('span', { style: { flex: 1 } }), h('button', { class: 'btn primary', onclick: () => this.add() }, '＋ 新建控件')));
+      if (!ro) pane.appendChild(h('div', { class: 'note', style: { marginBottom: '8px' } }, '在这里放滑动条、按钮、开关和文字。可以自己新建，也可以在"AI 助手"（作图模式）中让 AI 设计，例如"做一个按钮演示 M 从 B 运动到 C"。点 📌 可以上屏到画布左上角。'));
       this.paramBox = pane.appendChild(h('div', { class: 'param-box' }));
       this.renderParams();
-      if (!app.controls.length) pane.appendChild(h('div', { class: 'empty' }, '还没有控件。'));
+      if (!app.controls.length && !ro) pane.appendChild(h('div', { class: 'empty' }, '还没有控件。'));
       app.controls.forEach((c, i) => {
         const w = widget(app, c, this.runner);
         this.widgets.push(w);
         const pinned = app.hudHas('ctl', c.id);
         pane.appendChild(h('div', { class: 'cc-card' },
-          h('div', { class: 'cc-tools' },
+          ro ? null : h('div', { class: 'cc-tools' },
             h('span', { class: 'cc-type' }, TYPES[c.type] || c.type),
             h('span', { style: { flex: 1 } }),
             h('button', { class: pinned ? 'on' : '', title: pinned ? '从左上角面板移除' : '上屏：显示在画布左上角', onclick: () => app.hudToggle('ctl', c.id) }, '📌'),
@@ -298,8 +299,10 @@
       if (!box) return;
       box.innerHTML = '';
       this.paramLive = [];
+      const ro = app.viewOnly;
+      box.style.display = ro && !SG.Params.all(S).length ? 'none' : '';
       const PR = SG.Params, list = PR.all(S), fmt = (o) => (o.v ? SG.Exact.fmtNum(o.v.value, 3) + (o.def.unit || '') : '？');
-      box.appendChild(h('div', { class: 'pb-h' }, h('b', null, '参数'), h('span', { style: { flex: 1 } }), h('button', { class: 'btn', onclick: () => this.addParam() }, '＋ 添加参数')));
+      box.appendChild(h('div', { class: 'pb-h' }, h('b', null, '参数'), h('span', { style: { flex: 1 } }), ro ? null : h('button', { class: 'btn', onclick: () => this.addParam() }, '＋ 添加参数')));
       if (!list.length) box.appendChild(h('div', { class: 'note' }, '参数是一个可以拖动的数，比如 x。把正方体的棱长填成 x、球的半径填成 x/2，拖动 x，两个一起变。'));
       for (const o of list) {
         const val = h('b', { class: 'pv' }, fmt(o)), row = h('div', { class: 'param-row' }, h('span', { class: 'pn', title: o.def.label || '' }, o.name + (o.def.label ? '（' + o.def.label + '）' : '')));
@@ -309,10 +312,11 @@
           let snap = null;
           r.addEventListener('input', () => { if (!snap) snap = app.snapshot(); o.def.val = +r.value; app.live(); });
           r.addEventListener('change', () => { if (snap) { app.pushUndo(snap); snap = null; app.afterChange(); } });
-          row.append(r, val);
+          row.classList.add('wide');
+          row.append(val, r);
           this.paramLive.push(() => { if (document.activeElement !== r) r.value = o.def.val; });
         }
-        row.append(h('button', { class: 'btn', title: '修改：范围、算式、名称', onclick: () => { app.select(o.id); app.emit('openTab', 'props'); } }, '✎'), h('button', { class: 'btn', title: '删除（用到它的尺寸停在现在的数值）', onclick: () => app.change('删除参数', () => S.remove(o.id)) }, '✕'));
+        if (!ro) row.append(h('button', { class: 'btn', title: '修改：范围、算式、名称', onclick: () => { app.select(o.id); app.emit('openTab', 'props'); } }, '✎'), h('button', { class: 'btn', title: '删除（用到它的尺寸停在现在的数值）', onclick: () => app.change('删除参数', () => S.remove(o.id)) }, '✕'));
         this.paramLive.push(() => { val.textContent = fmt(o); });
         box.appendChild(row);
       }

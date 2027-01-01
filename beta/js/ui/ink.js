@@ -454,9 +454,9 @@
         B('橡皮', o.tool === 'erase', () => this.set('tool', 'erase')),
         B('圈选', o.tool === 'lasso', () => this.set('tool', 'lasso'), '圈住字迹或图形：移动、修改、转为 AI 笔、固定图形'),
         sep(),
-        B('↶ 撤销', false, () => this.app.undo()),
-        B('清空', false, () => { if (this.strokes.length) this.edit(() => this.clear()); }, '清空全部笔记（可以撤销）', 'danger'),
-        dock ? null : B('退出', false, () => this.setOn(false), '退出画笔 (Esc)'),
+        B('↶ 撤销', false, () => this.app.undo(), '撤销', 'i-undo'),
+        B('清空', false, () => { if (this.strokes.length) this.edit(() => this.clear()); }, '清空全部笔记（可以撤销）', 'danger i-clear'),
+        dock ? null : B('退出', false, () => this.setOn(false), '退出画笔 (Esc)', 'i-exit'),
         h('button', { class: 'dock' + (pinned ? ' on' : ''), title: pinned ? '已常驻：用别的工具时工具条也留着。点一下取消' : '常驻：用别的工具时工具条也留在这里，随时点"笔"接着写', onclick: () => { this.set(this.boardOn() ? 'dockBoard' : 'dock', !pinned); UI.toast(!pinned ? '工具条已固定在下面' : '已取消固定，退出画笔后工具条会收起'); } }, '📌'));
       const row2 = h('div', { class: 'pr' });
       const add = (...x) => x.flat().forEach((e) => row2.appendChild(e));

@@ -43,6 +43,16 @@ const assert = require('assert');
     assert.deepStrictEqual(e, [true, true, true, true], w + ' ' + e); await page.evaluate(() => SG.app.ink.setOn(false));
   }
 
+  step('弹窗：上下留出空，叉和底部按钮一直在，中间能滚到底');
+  for (const [w, h] of [[1366, 620], [1280, 520], [390, 700]]) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const f of ['SG.openSettings(SG.app)', "document.querySelector('[data-act=help]').click()", "SG.Export.open(SG.app, 'anim')", 'new SG.ProblemUI.Wizard(SG.app).step1()', 'new SG.ProblemUI.Wizard(SG.app).step2({ title: "x", text: "y", figure: {} })']) {
+      await page.evaluate('void (' + f + ')'); await page.waitForTimeout(420);
+      const q = await page.evaluate(() => { const B = document.querySelector('.modal-box'), m = B.querySelector('.mbody'), b = B.getBoundingClientRect(), x = B.querySelector('.mx').getBoundingClientRect(), ft = B.querySelector('.foot').getBoundingClientRect(); m.scrollTop = 1e6; return [b.top >= 40, innerHeight - b.bottom >= 40, m.scrollTop + m.clientHeight >= m.scrollHeight - 1, document.elementFromPoint(x.x + 17, x.y + 17).className === 'mx', ft.bottom <= b.bottom + 1, m.scrollWidth <= m.clientWidth + 1]; });
+      assert.deepStrictEqual(q, [true, true, true, true, true, true], w + ' ' + f + ' ' + q); await page.click('.mx'); await page.waitForSelector('#modal', { state: 'hidden' });
+    }
+  }
+
   step('手机：菜单、快捷操作、AI 面板都在屏幕内');
   const ph = await open({ viewport: { width: 390, height: 760 }, hasTouch: true });
   await ph.evaluate(() => { const a = SG.app; SG.AIPrompt.execute(a, [{ op: 'solid', shape: 'cube', a: 2 }]); a.fit(); a.select(a.S.objects.find((o) => o.type === 'solid').id); });

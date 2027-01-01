@@ -1,0 +1,15 @@
+/* 导出的可交互网页：只读外壳 */
+body.viewer :is(#penbar, #pickbar, .hud-x, .pp-pin, #viewctl .vc-base-sel, #viewctl .vc-base) { display: none !important; }
+body.viewer .vw-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.viewer #topbar.t3 .vw-name { max-width: 130px; }
+body.viewer #topbar button.vw-edit { background: #fff; color: var(--accent); box-shadow: 0 0 0 1px rgba(47, 107, 235, .45), 0 3px 10px rgba(31, 87, 208, .14); margin-left: 6px; }
+body.viewer #topbar [data-act=fit]::before { content: none; }
+body.viewer #hud { top: 12px; }
+body.viewer .vw-n { font-family: "Times New Roman", serif; font-style: italic; font-size: 15px; font-synthesis: none; }
+body.viewer .sec h5 { justify-content: flex-start; font-size: 14px; }
+.vw-img { display: block; max-width: 100%; border-radius: 10px; margin-top: 8px; }
+/* 手机、竖屏：面板放到下面，不盖住图 */
+@media (max-width: 800px) {
+  body.viewer #main { flex-direction: column; } body.viewer #side { position: static; width: auto; height: 42%; flex: none; box-shadow: var(--sh1); } body.viewer #topbar :is(.vw-views, [data-act=full]) { display: none; }
+  body.viewer #topbar { overflow: visible; } body.viewer .vw-name { max-width: 76px; } body.viewer .brand svg { width: 28px; height: 28px; } body.viewer #topbar button { padding-left: 6px; padding-right: 6px; } body.viewer #topbar [data-act=labels] { display: none; } body.viewer #topbar .group { flex-shrink: 1; }
+}
