@@ -110,7 +110,7 @@
           ctx.fillText(p.t, x, p.sub ? y + it.size * 0.3 : y);
           x += ws[i];
         });
-        if (hits && it.id) hits.labels.push({ id: it.id, x: (it.align === 'center' ? it.x - w / 2 : it.x) - 3, y: y - it.size * 0.6, w: w + 6, h: it.size * 1.25, label: it.label });
+        if (hits && it.id && !it.nohit) hits.labels.push({ id: it.id, of: it.of, x: (it.align === 'center' ? it.x - w / 2 : it.x) - 3, y: y - it.size * 0.6, w: w + 6, h: it.size * 1.25, label: it.label });
         ctx.restore();
         break;
       }

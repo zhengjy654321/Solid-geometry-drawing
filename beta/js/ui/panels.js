@@ -346,6 +346,7 @@
           const pg = !!o.def.page, sw = (v) => () => { if (v !== pg) S_('文字位置', () => SG.TextUI.hang(app, o, v ? 'page' : 'follow')); };
           pane.appendChild(field('写在', h('div', { class: 'btnrow', style: { margin: 0 } }, h('button', { class: pg ? '' : 'on', onclick: sw(false) }, '跟随图形'), h('button', { class: pg ? 'on' : '', onclick: sw(true) }, '平面上'))));
           pane.appendChild(h('div', { class: 'note' }, SG.TextUI.where(app, o)));
+          pane.appendChild(h('div', { class: 'btnrow' }, h('button', { title: '再在图上点一下要跟随的图形', onclick: () => app.ui.startHang(o.id) }, '改成跟随别的…')));
         } else pane.appendChild(field('大小', h('input', { type: 'range', min: 0.05, max: 1, step: 0.01, value: st.size, onchange: (e) => S_('大小', () => { st.size = +e.target.value; }) })));
         pane.appendChild(field('颜色', swatches(app, st.color, (c) => S_('颜色', () => { st.color = c; }))));
         break;

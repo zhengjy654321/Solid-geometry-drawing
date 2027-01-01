@@ -640,7 +640,7 @@
     const actRow = h('div', { class: 'field' }, h('label', null, '激活密码'), actPw,
       h('button', { class: 'btn', onclick: doAct }, '激活'),
       h('button', { class: 'btn', title: '清除激活得到的 Key', onclick: () => { SG.Vault.clear(app); app.emit('settings'); keys.render(); actRes.textContent = '已清除'; } }, '清除'));
-    // ---- 高级调试：连续点击 7 次才展开（生成激活码）
+    // ---- 高级调试：连续点击 7 次才展开（激活密码、生成激活码）
     const gKey = h('input', { type: 'password', placeholder: 'API Key（sk-…）' });
     const gPw = h('input', { type: 'password', placeholder: '激活密码（建议 12 位以上）' });
     const gPw2 = h('input', { type: 'password', placeholder: '再输入一次密码' });
@@ -656,6 +656,7 @@
       gMsg.textContent = '✓ 已生成。把这串激活码发给开发者放进网站；Key 本身不要发。';
     };
     const advBody = h('div', { class: 'adv-body', style: { display: 'none' } },
+      actRow, h('div', { style: { margin: '0 0 10px 96px' } }, actRes),
       h('div', { class: 'note' }, '生成激活码：在本机用密码加密 API Key，Key 不会发送到任何地方。'),
       h('div', { class: 'field' }, h('label', null, 'API Key'), gKey),
       h('div', { class: 'field' }, h('label', null, '密码'), gPw),
@@ -682,7 +683,7 @@
     const body = h('div', null,
       h('h4', { style: { margin: '6px 0' } }, 'AI 辅助作图'),
       h('div', { class: 'note' }, '密钥可以添加多个，添加后它的模型会出现在所有能选模型的地方。密钥只保存在本机浏览器中，直接发送到对应的接口。'),
-      keys.el, actRow, h('div', { style: { marginLeft: '96px' } }, actRes),
+      keys.el,
       f('开启思考时用', mThinkSel.el), f('关闭思考时用', mFastSel.el), effRow, f('记忆轮数', hist),
       advHead, advBody,
       h('h4', { style: { margin: '14px 0 6px' } }, '显示与绘图'),

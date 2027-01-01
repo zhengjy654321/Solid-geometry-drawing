@@ -107,7 +107,7 @@
       const app = this.app, ink = this.ink, ai = app.settings.ai;
       if (this.busy) { this.stop(); return; }
       if (!list.length) { UI.toast('先用 AI 笔写点什么'); return; }
-      if (!SG.Keys.has(ai)) { SG.openSettings(app, 'ai'); UI.toast('请先在设置中添加密钥，或输入激活密码'); return; }
+      if (!SG.Keys.has(ai)) { SG.openSettings(app, 'ai'); UI.toast('请先在设置中添加密钥'); return; }
       const ids = new Set(list.map((s) => s.id));
       ink.settle();
       const figs = app.figs;

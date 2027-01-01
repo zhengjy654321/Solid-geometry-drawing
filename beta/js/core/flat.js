@@ -79,11 +79,11 @@
         if (o.type === 'mark' && o.def.kind === 'text') {
           if (o.def.page || !o.v.p || !on(o.v.p) || !S.deps(o).every(flatOn)) continue;
           const t = SG.TextVars ? S.withScope(S.figOf(o.id), () => SG.TextVars.render(S, o.def.text)) : o.def.text;
-          out.push({ p: o.v.p, t: String(t), c: st.color, s: st.fontSize });
+          out.push({ id: o.id, p: o.v.p, t: String(t), c: st.color, s: st.fontSize });
         } else if (o.type === 'measure') {
           if (!st.show || !o.v.at || !S.deps(o).every(flatOn) || (o.def.kind === 'mSphere' && (o.def.what || 'r') !== 'r')) continue;
           const f = SG.Measure.format(o.v);
-          out.push({ p: V.addScaled(o.v.at, pl.n, pl.d - V.dot(pl.n, o.v.at)), t: (st.showName === false ? '' : S.displayName(o) + ' = ') + (o.v.unit !== 'angle' && f.exact ? f.exact : f.main), c: st.color, m: 1 });
+          out.push({ id: o.id, p: V.addScaled(o.v.at, pl.n, pl.d - V.dot(pl.n, o.v.at)), t: (st.showName === false ? '' : S.displayName(o) + ' = ') + (o.v.unit !== 'angle' && f.exact ? f.exact : f.main), c: st.color, m: 1 });
         }
       } catch (e) { /* 这一条写不出来就不带 */ }
     }
@@ -152,7 +152,7 @@
       else if (o.type === 'circle') { if (on(v.c) && V.len(V.cross(v.n, pl.n)) < 1e-6) circle(v.c, v.r, { c: st.color || '#1a1a1a', w: 1.4 }); }
       else if (o.type === 'curve') { for (const r of v.runs) if (r.every(on)) line(r, { c: st.color || '#1a1a1a', w: 1.4 }); }
       else if (SG.LINE_TYPES.has(o.type)) { if (on(v.a) && on(v.b)) line([v.a, v.b], { c: st.color || '#1a1a1a', w: o.parent ? 1.7 : 1.3, dash: st.dash === 'dashed' }); }
-      else if (o.type === 'point') { if (on(v)) dots.push({ p: v, name: o.name || '' }); }
+      else if (o.type === 'point') { if (on(v)) dots.push({ p: v, name: o.name || '', id: o.id }); }
       else if (o.type === 'polygon') {
         const P = v.pts;
         if (P.every(on)) {
@@ -193,11 +193,11 @@
     const o0 = V.add(V.addScaled(c0, pl.n, -off(c0)), V.add(V.scale(rt, mx), V.scale(up, my))); // 图的中心在原图里的位置
     return {
       f: { o: o0, x: rt, y: up }, src: srcName(S, def),
-      notes: notesOn(S, objs, on, pl).map((t) => { const q = fin(t.p); return { x: q[0], y: q[1], t: t.t, c: t.c, s: t.s, m: t.m }; }),
+      notes: notesOn(S, objs, on, pl).map((t) => { const q = fin(t.p); return { x: q[0], y: q[1], id: t.id, t: t.t, c: t.c, s: t.s, m: t.m }; }),
       rounds: radii(rounds.map((c) => { const q = fin(c.c); return { x: q[0], y: q[1], r: c.r }; }), lines.filter((l) => l.pts.length === 2).map((l) => l.pts.map(fin)), dots.map((d) => fin(d.p))),
       lines: lines.map((l) => ({ p: l.pts.map(fin), c: l.c, w: l.w, dash: l.dash || undefined })),
       fills: fills.map((f) => ({ p: f.pts.map(fin), c: f.c, a: f.a })),
-      dots: dots.map((d) => { const q = fin(d.p); return { x: q[0], y: q[1], name: d.name }; }),
+      dots: dots.map((d) => { const q = fin(d.p); return { x: q[0], y: q[1], name: d.name, id: d.id }; }),
       w: x1 - x0, h: y1 - y0,
     };
   }
@@ -242,10 +242,11 @@
     const fs = view.fontSize || 17, c = at([0, 0]), boxes = [];
     const wid = (s, z) => [...s.replace(/[_^{}]/g, '')].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e80 ? 1 : 0.56) * z, 0);
     /** 在 (x, y) 旁边找一处不压着别的字的地方写 */
-    const write = (x, y, text, z, st, near) => {
+    const u = (Math.hypot(at([1, 0])[0] - c[0], at([1, 0])[1] - c[1]) || 1) / k, moved = (id) => id && o.def.shift && o.def.shift[id]; // 单独挪过的字
+    const write = (x, y, text, z, st, near, mv) => {
       const L = String(text).split('\n'), w = Math.max(...L.map((t) => wid(t, z))), H = z * 1.4 * L.length, g = near || 7;
       const cost = ([X, Y]) => boxes.reduce((s, b) => s + Math.max(0, Math.min(X + w, b[2]) - Math.max(X, b[0])) * Math.max(0, Math.min(Y + H, b[3]) - Math.max(Y, b[1])), 0);
-      const [X, Y] = [[x + g, y - g - H], [x + g, y + g], [x - g - w, y - g - H], [x - g - w, y + g], [x - w / 2, y - 2 * g - H], [x - w / 2, y + 2 * g], [x + g, y - 2 * g - 2 * H], [x + g, y + 2 * g + H]].map((p) => [p, cost(p)]).reduce((m, p) => (p[1] < m[1] - 0.5 ? p : m))[0];
+      const [X, Y] = mv ? [x + mv[0] * u, y + mv[1] * u - z * 0.7] : [[x + g, y - g - H], [x + g, y + g], [x - g - w, y - g - H], [x - g - w, y + g], [x - w / 2, y - 2 * g - H], [x - w / 2, y + 2 * g], [x + g, y - 2 * g - 2 * H], [x + g, y + 2 * g + H]].map((p) => [p, cost(p)]).reduce((m, p) => (p[1] < m[1] - 0.5 ? p : m))[0];
       boxes.push([X, Y, X + w, Y + H]);
       L.forEach((t, i) => dl.labels.push(Object.assign({ k: 'text', x: X, y: Y + z * 0.7 + i * z * 1.4, parts: SG.Renderer.parseText(t || ' '), size: z, align: 'left', id: o.id }, st)));
     };
@@ -256,18 +257,25 @@
       let dx = q[0] - c[0], dy = q[1] - c[1];
       const l = Math.hypot(dx, dy);
       if (l < 6) { dx = 0.7; dy = 0.7; } else { dx /= l; dy /= l; }
-      const lx = q[0] + dx * fs * 0.85, ly = q[1] + dy * fs * 0.85;
+      const mv = moved(d.id), lx = mv ? q[0] + mv[0] * u : q[0] + dx * fs * 0.85, ly = mv ? q[1] + mv[1] * u : q[1] + dy * fs * 0.85;
       boxes.push([lx - wid(d.name, fs) / 2, ly - fs * 0.6, lx + wid(d.name, fs) / 2, ly + fs * 0.6]);
-      dl.labels.push({ k: 'text', x: lx, y: ly, parts: SG.Renderer.parseText(d.name), size: fs, color: '#1a1a1a', italic: true, align: 'center', id: o.id });
+      dl.labels.push({ k: 'text', x: lx, y: ly, parts: SG.Renderer.parseText(d.name), size: fs, color: '#1a1a1a', italic: true, align: 'center', id: o.id, of: d.id, nohit: !d.id });
     }
     if (o.def.radii) for (const r of data.rounds || []) {
       const p = at([r.x, r.y]), q = at([r.x + r.r * Math.cos(r.a), r.y + r.r * Math.sin(r.a)]);
       if (!r.had) dl.lines.push({ k: 'path', pts: [p, q], color: color || '#1f6fd1', width: 1.3 * lw, dash: null, z: 1 });
       if (!data.dots.some((d) => Math.hypot(d.x - r.x, d.y - r.y) < 1e-4 * r.r)) dl.points.push({ k: 'dot', x: p[0], y: p[1], r: 2.4, fill: color || '#1f6fd1' });
-      write((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 'r = ' + num(r.r), fs - 2, { color: '#1f6fd1' }, 4);
+      write((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 'r = ' + num(r.r), fs - 2, { color: '#1f6fd1', nohit: true }, 4);
     }
-    if (o.def.notes !== false) for (const t of data.notes || []) { const p = at([t.x, t.y]); write(p[0], p[1], t.t, t.m ? 13 : t.s || fs - 2, { color: t.c || '#1a1a1a' }); }
-    if (o.def.cap && source(o)) { const t = '取自 ' + source(o), z = fs - 3, p = at([0, -h]); let y = p[1] + z * 1.9; for (const b of boxes) if (b[3] > y - z && b[1] < y + z) y = b[3] + z; dl.labels.push({ k: 'text', x: p[0], y, parts: SG.Renderer.parseText(t), size: z, color: '#5a6b80', align: 'center', id: o.id }); }
+    if (o.def.notes !== false) for (const t of data.notes || []) { const p = at([t.x, t.y]); write(p[0], p[1], t.t, t.m ? 13 : t.s || fs - 2, { color: t.c || '#1a1a1a', of: t.id, nohit: !t.id }, 0, moved(t.id)); }
+    if (o.def.cap && source(o)) { const t = '取自 ' + source(o), z = fs - 3, p = at([0, -h]); let y = p[1] + z * 1.9; for (const b of boxes) if (b[3] > y - z && b[1] < y + z) y = b[3] + z; dl.labels.push({ k: 'text', x: p[0], y, parts: SG.Renderer.parseText(t), size: z, color: '#5a6b80', align: 'center', id: o.id, nohit: true }); }
+  }
+  /** 把截面图上的一个字（原图里的点名、文字、度量 id）挪到屏幕 (x, y)；只动这张截面图，原图不动 */
+  function moveLabel(o, id, x, y, cam) {
+    const d = o.v.data, t = d.dots.find((i) => i.id === id) || (d.notes || []).find((i) => i.id === id), at = (a, b) => cam.project([o.v.pos[0] + a, o.v.pos[1] + b, o.v.pos[2]]);
+    if (!t) return;
+    const p = at(o.v.k * t.x, o.v.k * t.y), z = at(0, 0), e = at(1, 0), u = Math.hypot(e[0] - z[0], e[1] - z[1]) || 1, r = (v) => Math.round(v * 1e4) / 1e4;
+    o.def.shift = Object.assign({}, o.def.shift, { [id]: [r((x - p[0]) / u), r((y - p[1]) / u)] });
   }
   /** 半径写成精确值（认得出来时），否则两位小数 */
   function num(x) { const e = SG.Exact.recognize(x), d = SG.Exact.fmtNum(x, 2); return e && e.length <= 8 ? e : d; }
@@ -282,5 +290,5 @@
     return { id, lines: d.lines.filter((l) => l.w >= 1.5).map((l) => l.p.map(P)), fills: d.fills.map((f) => f.p.map(P)) };
   }
 
-  SG.Flat = { compute, draw, source, origin, num, nodes, corners, scale };
+  SG.Flat = { compute, draw, moveLabel, source, origin, num, nodes, corners, scale };
 })(globalThis.SG = globalThis.SG || {});

@@ -78,11 +78,17 @@
     }
   }
   const nameOf = (app, id) => { const o = app.S.map.get(id); return o ? (o.type === 'point' ? '点 ' : o.type === 'polygon' ? '面 ' : '') + app.S.displayName(o) : ''; };
+  /** (x, y) 落在哪张截面图里 */
+  const flatAt = (app, x, y) => app.S.objects.find((o) => { if (o.type !== 'flat' || !o.v || o.hidden || app.S.isPinned(o.id)) return false; const c = app.figs.camOf(o.id), q = SG.Flat.corners(o).map((p) => c.project(p)), X = q.map((p) => p[0]), Y = q.map((p) => p[1]); return x > Math.min(...X) - 14 && x < Math.max(...X) + 14 && y > Math.min(...Y) - 14 && y < Math.max(...Y) + 14; });
+  /** 执行 placeAt 的结果：写在截面图上的要归到那张图 */
+  const setPlace = (app, o, pl) => { const { fig, ...d } = pl; if (fig) o.fig = fig; else delete o.fig; Object.assign(o.def, { at: null, line: null, pos: null }, d); app.S._figMemo = null; };
   /** 屏幕上 (x, y) 处的文字该挂在哪里。follow：点 → 线 → 面 → 附近的点（和画笔"跟随图形"一样）；page：不挂 */
   function placeAt(app, x, y, mode, hh) {
     const cam = app.cam, k = cam.scale, S = app.S, page = () => ({ page: [r4((x - cam.cx) / k), r4((y - cam.cy) / k)], tgt: cam.target.slice() });
     if (mode === 'page') return page();
     if (hh && hh.point) return { at: hh.point };
+    const fl = flatAt(app, x, y);
+    if (fl) { const c = app.figs.camOf(fl.id), p = c.rayPlane(x - 6, y + 10, { o: fl.v.pos, n: c.F, d: SG.V.dot(c.F, fl.v.pos) }); if (p) return { pos: p, fig: S.figOf(fl.id) }; } // 写在截面图上：归这张图
     const lo = hh && hh.line && S.map.get(hh.line);
     if (lo && SG.LINE_TYPES.has(lo.type) && lo.v) {
       const c = app.figs.camOf(lo.id), a = c.project(lo.v.a), b = c.project(lo.v.b), q = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2;
@@ -102,8 +108,45 @@
   function hang(app, o, mode) {
     const [x, y] = spot(app, o), pl = placeAt(app, x, y, mode, null);
     for (const k of ['at', 'line', 't', 'on', 'off', 'pos', 'page', 'tgt']) delete o.def[k];
-    Object.assign(o.def, { at: null, line: null, pos: null }, pl);
+    setPlace(app, o, pl);
     delete o.style.labelOffset;
+  }
+  /** 改成跟随点中的东西（x, y 为点的位置），文字在画面上的位置不变。返回 { id 跟随的对象, run 执行 }；点的地方没有能挂的返回 null */
+  function hangPlan(app, o, x, y) {
+    const S = app.S, k = app.cam.scale, [sx, sy] = spot(app, o), cs = app.ui.candidates(x, y).filter((c) => c.id !== o.id && S.map.get(c.id).type !== 'mark');
+    const put = (pl, root) => {
+      for (const n of ['at', 'line', 't', 'on', 'off', 'pos', 'page', 'tgt']) delete o.def[n];
+      delete o.style.labelOffset;
+      if (root) o.fig = root; else delete o.fig;
+      Object.assign(o.def, { at: null, line: null, pos: null }, pl);
+      S._figMemo = null;
+    };
+    const off = (pl, id) => {
+      const d = S.evalDef(Object.assign({ kind: 'text', at: null, line: null, pos: null }, pl)).p, b = app.figs.camOf(id).project(d);
+      return { id, run: () => put(Object.assign(pl, { off: [r4((sx - b[0]) / k), r4((sy - b[1]) / k)] })) };
+    };
+    const nearPt = (fig) => (app.dl.hits.points || []).filter((p) => S.figOf(p.id) === fig).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+    for (const c of cs) {
+      const q = S.map.get(c.id), cam = app.figs.camOf(c.id);
+      if (q.type === 'flat') { // 截面图：写在图上，挪动、缩放时跟着它
+        const p = cam.rayPlane(sx - 6, sy + 10, { o: q.v.pos, n: cam.F, d: SG.V.dot(cam.F, q.v.pos) });
+        if (!p) continue;
+        return { id: q.id, run: () => put({ pos: p }, S.figOf(q.id)) };
+      }
+      let pl = null;
+      if (q.type === 'point') pl = { at: q.id };
+      else if (SG.LINE_TYPES.has(q.type)) pl = placeAt(app, x, y, 'follow', { line: q.id });
+      else if (c.kind === 'face') { const f = app.ink.faceAnchor(q.id, x, y); if (f) pl = { on: f }; }
+      if (!pl) { // 球、曲线等：挂到球心，或同一个图形里最近的点
+        const ctr = q.def.center && S.map.get(q.def.center), np = nearPt(S.figOf(q.id));
+        if (ctr && ctr.v) pl = { at: ctr.id }; else if (np) pl = { at: np.id }; else continue;
+      }
+      return off(pl, c.id);
+    }
+    // 圆柱侧面等点不中的地方：点在哪个图形的范围里，就挂到它最近的点上
+    const inb = app.figs.list.filter((f) => !f.pin && !f.flat).map((f) => [f.id, app.figs.box(f.id)]).filter(([, q]) => q && x >= q[0] && x <= q[2] && y >= q[1] && y <= q[3]).sort((m, n) => (m[1][2] - m[1][0]) * (m[1][3] - m[1][1]) - (n[1][2] - n[1][0]) * (n[1][3] - n[1][1]));
+    for (const [f] of inb) { const np = nearPt(f); if (np) return off({ at: np.id }, np.id); }
+    return null;
   }
   /** 拖到 (x, y)：按缩放单位记位置的文字（平面上的、挂在附近的）；其余返回 false，用原来的办法 */
   function moveTo(app, o, x, y) {
@@ -115,7 +158,8 @@
   }
   /** 说明挂在哪里 */
   function where(app, o) {
-    const d = o.def;
+    const d = o.def, ff = d.pos && !d.at && !d.line && !d.on && app.S.fig(d.fig || (o.id && app.S.figOf(o.id))), fo = ff && ff.flat && app.figs.objects(ff.id).find((i) => i.type === 'flat');
+    if (fo) return '写在 ' + app.S.displayName(fo) + ' 上，跟着它挪动、缩放';
     return d.page ? '写在平面上，图形转它不转' : d.at ? '挂在' + nameOf(app, d.at) + ' 上，跟着图形转' : d.line ? '挂在' + nameOf(app, d.line) + ' 上，跟着图形转' : d.on ? '贴在' + nameOf(app, d.on.id) + ' 上，跟着图形转' : '固定在空间里，跟着图形转';
   }
   /** 文字工具里鼠标经过：返回 [要高亮的对象, 说明] */
@@ -147,7 +191,7 @@
       const sz = h('b', { class: 'ti-sz' }, st.size), step = (d) => () => { st.size = Math.max(8, Math.min(48, st.size + d)); sz.textContent = st.size; look(); ta.focus(); };
       const seg = o.mode ? h('span', { class: 'opt-seg' }, [['follow', '跟随图形'], ['page', '平面上']].map(([v, l]) => h('button', { class: st.mode === v ? 'on' : '', onclick: (e) => { st.mode = v; for (const b of e.currentTarget.parentNode.children) b.classList.toggle('on', b === e.currentTarget); ta.focus(); } }, l))) : null;
       const row = h('div', { class: 'ti-row' }, dots, o.name ? null : [h('i', { class: 'ti-sep' }), h('button', { title: '小一点', onclick: step(-1) }, '－'), sz, h('button', { title: '大一点', onclick: step(1) }, '＋'), tog('B', 'bold', '粗体', 'ti-b'), tog('底', 'bg', '垫白底，压在线上也看得清')]);
-      const row2 = h('div', { class: 'ti-row' }, seg, o.vars ? h('button', { title: '插入长度、角度等会跟着图形变的数值', onclick: () => { const v = Object.assign({ text: ta.value, vars: true }, st); end(v); } }, '变量…') : null, (o.extra || []).map(([l, fn, c]) => h('button', { class: c || '', onclick: () => { end(null); fn(); } }, l)), h('span', { style: { flex: 1 } }), h('button', { class: 'ti-ok', title: '完成 (Enter)', onclick: ok }, '✓ 完成'));
+      const row2 = h('div', { class: 'ti-row' }, seg, o.vars ? h('button', { title: '插入长度、角度等会跟着图形变的数值', onclick: () => { const v = Object.assign({ text: ta.value, vars: true }, st); end(v); } }, '变量…') : null, (o.extra || []).map(([l, fn, c]) => h('button', { class: c || '', onclick: () => { if (fn === 'hang') end(Object.assign({ text: ta.value, hang: true }, st)); else { end(null); fn(); } } }, l)), h('span', { style: { flex: 1 } }), h('button', { class: 'ti-ok', title: '完成 (Enter)', onclick: ok }, '✓ 完成'));
       const el = h('div', { id: 'txin' }, ta, row, row2);
       el.addEventListener('pointerdown', (e) => e.stopPropagation());
       ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.isComposing) return; if (e.key === 'Enter' && !(e.shiftKey && !o.name)) { e.preventDefault(); ok(); } else if (e.key === 'Escape') { e.preventDefault(); end(null); } });
@@ -170,7 +214,7 @@
 
   /** 文字工具：在 (x, y) 写字。返回新文字的 id */
   async function write(app, x, y, hh, force) {
-    if (hh.label && (!hh.point || hh.pointDist > 5)) { editHere(app, hh.label); return null; }
+    if (hh.label && (!hh.point || hh.pointDist > 5)) { editHere(app, hh.label, hh.labelVia ? { p: [x, y], via: hh.labelVia } : null); return null; }
     const d = app.ui.opts.text || {}, p = hh.point && app.S.map.get(hh.point);
     const extra = p && p.name && !p.style.label ? [['显示点名 ' + p.name, () => app.change('标签', () => { p.style.label = true; })]] : [];
     let r = await inline(app, { x, y, color: d.color || COLORS[0], size: +d.size || 15, mode: force || d.mode || 'follow', vars: true, extra });
@@ -178,7 +222,8 @@
     if (!force) remember(app, r);
     if (r.vars) { const q = await editText(app, { title: '新建文字', text: r.text, color: r.color, size: r.size }); if (!q) return null; r = Object.assign(r, q); }
     const id = app.change('文字', () => {
-      const o = app.S.map.get(app.C.exec({ op: 'text', text: r.text, place: placeAt(app, x, y, r.mode, hh) }).main);
+      const pl = placeAt(app, x, y, r.mode, hh), o = app.S.map.get(app.C.exec({ op: 'text', text: r.text, place: { pos: [0, 0, 0] } }).main);
+      delete o.def.pos; setPlace(app, o, pl);
       styleTo(o, r);
       if (r.show === false) o.hidden = true;
       return o.id;
@@ -187,13 +232,15 @@
     return id;
   }
   /** 文字工具里点了已有的文字、点名、度量：就地改。返回 false 表示改不了（弹菜单） */
-  function editHere(app, id) {
-    const S = app.S, o = S.map.get(id), [x, y] = o ? spot(app, o) : [0, 0];
+  function editHere(app, id, from) { // from：点的是截面图上同步过来的字 { p 位置, via 截面图 }，改的是原图里的那个
+    const S = app.S, o = S.map.get(id), [x, y] = from ? from.p : o ? spot(app, o) : [0, 0], fl = from && S.map.get(from.via);
     if (!o) return false;
+    if (fl && fl.def.lock) UI.toast('这张截面图的内容锁定了：改的是原图里的字，这里要解锁后才会跟着变', '', 5000);
     if (o.type === 'mark' && o.def.kind === 'text') {
       const was = o.def.page ? 'page' : 'follow';
-      inline(app, { x, y, value: o.def.text, color: o.style.color, size: o.style.fontSize || 15, bold: o.style.bold, bg: o.style.bg, mode: was, vars: true, extra: [['删除', () => app.change('删除', () => S.remove(o.id)), 'danger']] }).then(async (r) => {
+      inline(app, { x, y, value: o.def.text, color: o.style.color, size: o.style.fontSize || 15, bold: o.style.bold, bg: o.style.bg, mode: was, vars: true, extra: [['跟随别的…', 'hang'], ['删除', () => app.change('删除', () => S.remove(o.id)), 'danger']] }).then(async (r) => {
         if (!r) return;
+        if (r.hang) { if (!r.text.trim()) r.text = o.def.text; if (r.text !== o.def.text || r.color !== o.style.color || r.size !== (o.style.fontSize || 15)) app.change('编辑文字', () => { o.def.text = r.text; styleTo(o, r); }); app.ui.startHang(o.id); return; }
         if (r.vars) { const q = await editText(app, { title: '编辑文字', text: r.text, color: r.color, size: r.size, show: !o.hidden, pin: app.hudHas('obj', o.id) }); if (!q) return; Object.assign(r, q); app.hudToggle('obj', o.id, q.pin); }
         app.change('编辑文字', () => { if (r.mode !== was) hang(app, o, r.mode); o.def.text = r.text; styleTo(o, r); if (r.show != null) o.hidden = !r.show; });
       });
@@ -230,6 +277,7 @@
     const inHud = app.hudHas('obj', o.id);
     if (o.type === 'mark' && o.def.kind === 'text') {
       add('编辑文字…', () => editExisting(app, o));
+      add('改成跟随别的…', () => app.ui.startHang(o.id));
       add('在图中隐藏', () => app.change('隐藏', () => { o.hidden = true; }));
     } else if (o.type === 'measure') {
       add('在图中隐藏', () => app.change('隐藏', () => { o.style.show = false; }));
@@ -267,5 +315,5 @@
     return S.displayName(o);
   }
 
-  SG.TextUI = { COLORS, editText, editExisting, labelMenu, closeMenu, objText, settle, placeAt, hang, moveTo, where, hover, write, editHere, closeBox };
+  SG.TextUI = { COLORS, editText, editExisting, labelMenu, closeMenu, objText, settle, placeAt, hang, hangPlan, moveTo, where, hover, write, editHere, closeBox };
 })(globalThis.SG = globalThis.SG || {});

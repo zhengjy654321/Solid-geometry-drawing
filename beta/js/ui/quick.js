@@ -244,6 +244,7 @@
       if ((o.def.k || 1) !== 1) add('恢复原大小', run('恢复大小', () => () => { SG.Flat.scale(S, o, 1); }, true));
       add(o.style.label === false ? '显示字母' : '隐藏字母', run('字母', () => () => { o.style.label = o.style.label === false; }, true));
     }
+    if (n === 1 && sel[0].def.kind === 'text') add('改成跟随别的…', () => app.ui.startHang(sel[0].id));
     if (n === 1 && sel[0].def.kind === 'cut') add('换成另一侧', run('换一侧', () => () => { sel[0].def.side = -sel[0].def.side; }, true));
     if (n === 1 && sel[0].type === 'curve') add('曲线上的动点', run('动点', exec({ op: 'pointOnCurve', curve: sel[0].id, t: 0.3 })));
     if (n === 1 && sel[0].type === 'point') {

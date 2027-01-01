@@ -44,6 +44,7 @@
       if (t.action) { t.activate(this.app); return; }
       if (SG.TextUI) SG.TextUI.closeBox();
       this.toolId = id;
+      this.pickHang = null;
       this.pinSel = [];
       this.clearLayer();
       this.reset();
@@ -88,8 +89,8 @@
         if (d < best) { best = d; out.point = p.id; out.pointDist = d; }
       }
       for (const lb of dl.hits.labels || []) {
-        if (!ok(lb.id)) continue;
-        if (x >= lb.x && x <= lb.x + lb.w && y >= lb.y && y <= lb.y + lb.h) { out.label = lb.id; out.labelIsText = !!lb.label; }
+        if (!ok(lb.id) || (lb.of && !ok(lb.of) && !this.S.map.has(lb.of))) continue;
+        if (x >= lb.x && x <= lb.x + lb.w && y >= lb.y && y <= lb.y + lb.h) { out.label = lb.of || lb.id; out.labelVia = lb.of ? lb.id : null; out.labelIsText = !!lb.label; } // 截面图上的字：认回原图里的那个，via 是这张截面图
       }
       best = 6;
       for (const l of dl.hits.lines) {
@@ -661,6 +662,7 @@
     }
     updateStatus(extra) {
       if (this.app.ink && this.app.ink.on && !this.app.ink.hand) { this.app.emit('status', '<b>画笔</b>：单指或笔书写，双指缩放、平移；鼠标右键拖动可旋转图形，想用手旋转、选对象就点"选择"（V），继续写点"笔"（B）。Esc 退出'); return; }
+      if (this.pickHang) { this.app.emit('status', '<b>文字跟随</b>：点一下要跟随的图形（点、线、面都行）；Esc 取消' + (extra ? '　<span style="color:#1f6fd1">' + UI.esc(extra) + '</span>' : '')); return; }
       const t = this.tool;
       let s;
       if (this.toolId === 'text') { this.app.emit('status', '<b>文字</b>：点一下要写字的地方；点已有的文字、点名可以直接改，按住可以挪' + (extra ? '　<span style="color:#1f6fd1">' + UI.esc(extra) + '</span>' : '')); return; }
@@ -999,6 +1001,28 @@
     }
     setMagnet(on) { this.app.view.magnet = on; this.app.saveSettings(); this.app.emit('magnet'); const o = this.dirFor && this.S.map.get(this.dirFor); if (o) this.showDir(o); }
     hideDir() { this.pickDir = null; if (this.dirFor) { this.dirFor = null; this.dirEl._key = null; this.dirEl.classList.add('hidden'); this.app.render(); } }
+    /** 给文字换一个跟随的对象：接下来在图上点一下 */
+    startHang(id) {
+      if (this.app.ink && this.app.ink.on) this.app.ink.setOn(false);
+      this.setTool('select');
+      this.app.select([id]);
+      this.pickHang = id;
+      this.updateStatus();
+      UI.toast('点一下要跟随的图形（点、线、面都行），文字位置不变', '', 4000);
+    }
+    endHang(x, y) {
+      const app = this.app, o = this.S.map.get(this.pickHang);
+      if (!o) { this.pickHang = null; this.updateStatus(); return; }
+      const to = SG.TextUI.hangPlan(app, o, x, y);
+      if (!to) { this.flash('这里没有能跟随的图形，请点在图形上（Esc 取消）'); return; }
+      this.pickHang = null;
+      app.change('文字跟随', to.run);
+      app.select([o.id]);
+      const f = this.S.figOf(to.id);
+      if (f) app.figs.flash(f);
+      this.updateStatus();
+      UI.toast('好了：' + SG.TextUI.where(app, o), 'ok');
+    }
     /** 选中截面图：在原图里闪一下它取自哪个面。look：原图不在画面里时挪过去 */
     showSource(o, look) {
       const g = SG.Flat.origin(this.S, o);
@@ -1160,13 +1184,13 @@
           if (g) { this.drag = g; return; }
           const hh = this.hitAll(x, y);
           // 点在文字框内时优先选文字（除非正好点在某个点上）
-          if (hh.label && (!hh.point || hh.pointDist > 5)) {
+          if (hh.label && !this.pickHang && (!hh.point || hh.pointDist > 5)) {
             const o = this.S.map.get(hh.label);
-            const lb = o && (this.app.dl.labels || []).find((it) => it.id === o.id && it.k === 'text');
-            if (o) { this.drag = { kind: 'label', still: !text, id: o.id, x, y, lx: lb ? lb.x : null, ly: lb ? lb.y : null, touch: e.pointerType === 'touch', snap: this.app.snapshot() }; return; }
+            const lb = o && (this.app.dl.labels || []).find((it) => it.k === 'text' && (hh.labelVia ? it.id === hh.labelVia && it.of === o.id : it.id === o.id));
+            if (o) { this.drag = { kind: 'label', via: hh.labelVia, still: !text, id: o.id, x, y, lx: lb ? lb.x : null, ly: lb ? lb.y : null, touch: e.pointerType === 'touch', snap: this.app.snapshot() }; return; }
           }
           const o = !text && hh.point && this.S.map.get(hh.point);
-          if (o && !this.pickDir && this.canDrag(o)) { this.startDrag(o, x, y); this.drag.pending = true; return; }
+          if (o && !this.pickDir && !this.pickHang && this.canDrag(o)) { this.startDrag(o, x, y); this.drag.pending = true; return; }
         }
         this.drag = { kind: 'rotate', x, y, pending: true };
       });
@@ -1233,6 +1257,8 @@
           if (!d.moved && Math.hypot(x - d.x, y - d.y) < (d.touch ? 10 : 5)) return;
           if (d.still) { Object.assign(d, { kind: 'rotate', x, y }); cancelLong(); return; } // 只有选了"文字"工具才能挪标签和文字，平时按在上面拖就是转图
           const o = this.S.map.get(d.id);
+          const via = d.via && this.S.map.get(d.via);
+          if (via) { if (d.lx != null) { SG.Flat.moveLabel(via, d.id, d.lx + x - d.x, d.ly + y - d.y, this.app.figs.camOf(via.id)); d.moved = true; this.app.render(); } return; }
           if (d.lx != null && SG.TextUI.moveTo(this.app, o, d.lx + x - d.x, d.ly + y - d.y)) { d.moved = true; this.app.render(); return; }
           const anchor = o.type === 'measure' ? o.v.at : o.type === 'mark' ? o.v && o.v.p : o.v;
           if (anchor && Array.isArray(anchor) && d.lx != null) {
@@ -1259,7 +1285,7 @@
         if (d && d.kind === 'lasso') { this.app.preview = []; if (d.pts.length > 3) this.lassoSelect(d.pts, d.add); else this.clickSelect(x, y, e); return; }
         if (d && d.kind === 'label') {
           if (d.moved) { this.app.pushUndo(d.snap); this.app.afterChange(); }
-          else if (this.toolId === 'text' && SG.TextUI.editHere(this.app, d.id)) { /* 文字工具里：点了直接改 */ }
+          else if (this.toolId === 'text' && SG.TextUI.editHere(this.app, d.id, d.via ? { p: [d.lx || x, d.ly || y], via: d.via } : null)) { /* 文字工具里：点了直接改 */ }
           else { this.app.select(d.id); if (SG.TextUI) SG.TextUI.labelMenu(this.app, d.id, e.clientX, e.clientY); }
           return;
         }
@@ -1347,6 +1373,7 @@
     }
     clickSelect(x, y, e) {
       this.pinSel = [];
+      if (this.pickHang) { this.endHang(x, y); return; }
       if (this.pickDir) { // 正在给某个点选"平行于哪条线"
         const o = this.S.map.get(this.pickDir), l = this.candidates(x, y).find((c) => c.kind === 'line' && SG.LINE_TYPES.has(this.S.map.get(c.id).type));
         if (!l) { this.flash('这里没有直线，请点一条线（Esc 取消）'); return; }
@@ -1503,6 +1530,7 @@
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (k === 'Escape') {
         if (this.menu) { this.closeMenu(); return; }
+        if (this.pickHang) { this.pickHang = null; this.updateStatus(); return; }
         if (this.pickDir) { const o = this.S.map.get(this.pickDir); this.pickDir = null; if (o) this.showDir(o); return; }
         if (this.resize) { this.setResize(null); return; }
         this.hideDir();
