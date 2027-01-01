@@ -26,11 +26,21 @@ jobs:
       - name: 生成安卓工程与图标
         run: |
           npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor/assets@3
+          node -e "const f='capacitor.config.json',c=JSON.parse(fs.readFileSync(f));c.backgroundColor='#0b1530';fs.writeFileSync(f,JSON.stringify(c))"
           npx cap add android
           mv assets/new /tmp/new && rm -rf assets && mv /tmp/new assets # 图标和启动画面用官网的标志
           npx capacitor-assets generate --android --iconBackgroundColor '#14264f' --splashBackgroundColor '#0b1530' --splashBackgroundColorDark '#0b1530'
           npx cap sync android
           grep -q capacitor-filesystem android/capacitor.settings.gradle && grep -q capacitor-share android/capacitor.settings.gradle || { echo "插件未装入"; exit 1; }
+          # 启动时的系统画面、网页还没出来时的底色、状态栏，都和启动动画同一个深蓝色，不闪白
+          python3 - <<'PY'
+          p = 'android/app/src/main/res/values/styles.xml'; s = open(p).read()
+          for name, item in (('AppTheme.NoActionBarLaunch', '<item name="windowSplashScreenBackground">#0b1530</item><item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>'),
+                             ('AppTheme.NoActionBar', '<item name="android:windowBackground">@color/sogeo</item><item name="android:statusBarColor">@color/sogeo</item><item name="android:navigationBarColor">@color/sogeo</item><item name="android:windowLightStatusBar">false</item>')):
+              i = s.index('<style name="' + name + '"'); j = s.index('>', i) + 1; s = s[:j] + item + s[j:]
+          open(p, 'w').write(s); print(s)
+          open('android/app/src/main/res/values/sogeo.xml', 'w').write('<resources><color name="sogeo">#0b1530</color></resources>')
+          PY
           # 版本号要比旧版（1.0.4）大，才能直接覆盖安装
           sed -i "s/versionCode 1/versionCode $((100 + ${{ github.run_number }}))/; s/versionName \"1.0\"/versionName \"2.0.${{ github.run_number }}\"/" android/app/build.gradle
           grep -n "versionCode\|versionName" android/app/build.gradle
