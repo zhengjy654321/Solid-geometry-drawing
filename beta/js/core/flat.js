@@ -155,7 +155,7 @@
     for (const q of S.objects) {
       if (q.fig !== o.fig || q === o) continue;
       if (q.def.kind === 'free') [q.def.x, q.def.y, q.def.z] = f([q.def.x, q.def.y, q.def.z]);
-      if (q.def.kind === 'text' && q.def.pos) q.def.pos = f(q.def.pos);
+      if (q.def.kind === 'text' && q.def.pos && !q.def.page) q.def.pos = f(q.def.pos);
     }
     o.def.k = k;
   }

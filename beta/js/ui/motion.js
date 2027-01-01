@@ -93,7 +93,8 @@
       for (const k of ['az', 'el', 'yaw']) m[k] = a[k] + turn(a[k], b[k]) * e;
       m.scale = a.scale * Math.pow(b.scale / a.scale, e);
       m.target = b.target.map((v, i) => mix(a.target[i], v));
-      try { write(m); draw.call(app); } finally { write(b); }
+      app.gliding = true; // 平面上的字迹、文字已经按最后的位置摆好，过渡中不再调整
+      try { write(m); draw.call(app); } finally { write(b); app.gliding = false; }
       app.render();
     };
     const hot = (e) => e.target.closest && e.target.closest(HOT);
@@ -104,6 +105,8 @@
         before = null;
         if (!a || app.figs.list.length > 1 || a.cam !== b.cam || a.mode !== b.mode || a.base !== b.base) return;
         if (NUM.every((k) => Math.abs(a[k] - b[k]) < 1e-6) && a.target.every((v, i) => Math.abs(v - b.target[i]) < 1e-9)) return;
+        if (app.ink) app.ink.settle();
+        if (SG.TextUI) SG.TextUI.settle(app);
         tw = { from: a, t0: performance.now() };
         app.render();
       });

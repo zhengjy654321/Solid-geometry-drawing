@@ -68,8 +68,8 @@ const shots = process.argv[2];
   step('工具里的长按 / 右键列表，文字工具也有');
   const menu = async (expr) => { const p = await scr(expr); await page.mouse.click(p[0] + R[0], p[1] + R[1], { button: 'right' }); await wait(); return page.locator('.pickmenu button').allTextContents(); };
   await tool('m_mArea'); let m = await menu(face); assert.ok(m.length >= 2, m.join()); await page.locator('.pickmenu button').nth(1).click(); await wait(); assert.strictEqual((await last())[0], 'measure');
-  await tool('text'); m = await menu('P("B1")'); assert.ok(m.some((t) => t.includes('点 B1')) && m.some((t) => t.includes('固定位置')), m.join());
-  await page.locator('.pickmenu button').first().click(); await page.fill('#modal textarea', '你好'); await page.click('#modal .foot button.primary'); await wait(); assert.ok(await ev(() => { const o = SG.app.S.objects[SG.app.S.objects.length - 1]; return o.def.kind === 'text' && !!o.def.at; }));
+  await tool('text'); m = await menu('P("B1")'); assert.ok(m.some((t) => t.includes('点 B1')) && m.some((t) => t.includes('平面上')), m.join());
+  await page.locator('.pickmenu button').first().click(); await page.fill('#txin textarea', '你好'); await page.keyboard.press('Enter'); await wait(); assert.ok(await ev(() => { const o = SG.app.S.objects[SG.app.S.objects.length - 1]; return o.def.kind === 'text' && !!o.def.at; }));
 
   step('用完自动退出：默认接着用；可单个、整组、全部设置');
   await fresh(); await tool('midpoint'); await at('V.lerp(P("A"),P("B"),0.4)'); assert.strictEqual((await st()).tool, 'midpoint', '默认接着用');

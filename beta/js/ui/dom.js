@@ -63,7 +63,7 @@
       m.onclick = (e) => { if (e.target === m) close(null); };
       document.addEventListener('keydown', onKey, true);
       const first = body.querySelector('input, select, textarea');
-      if (first) setTimeout(() => { first.focus(); if (first.select) first.select(); }, 30);
+      if (first) setTimeout(() => { first.focus(); if (first.tagName === 'TEXTAREA') first.setSelectionRange(first.value.length, first.value.length); else if (first.select) first.select(); }, 30);
     });
   }
 

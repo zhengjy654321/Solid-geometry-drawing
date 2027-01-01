@@ -634,6 +634,7 @@
     }
     op_text(c) {
       const def = { kind: 'text', at: c.at ? this.point(c.at) : null, line: c.line && !c.at ? this.line(c.line) : null, pos: (c.pos || [0, 0, 0]).map(Number), text: String(c.text || '') };
+      if (c.place) Object.assign(def, { at: null, line: null, pos: null }, c.place); // 文字工具算好的位置（见 textui.js）
       const o = this.S.add({ type: 'mark', def, name: null });
       if (c.color) o.style.color = c.color;
       if (c.size) o.style.fontSize = +c.size;

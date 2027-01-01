@@ -37,6 +37,7 @@
   I.onKey = function (e) { if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (e.key === 'Escape') this.app.select([]); else if (e.key === 'f' || e.key === 'F') this.app.fit(); };
   SG.TextUI.labelMenu = () => {};
   SG.TextUI.editExisting = () => {};
+  SG.TextUI.editHere = () => true;
 
   const app = (SG.app = new SG.App());
   app.viewOnly = true;

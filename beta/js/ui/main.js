@@ -113,7 +113,9 @@
         let inp;
         if (op.type === 'check') inp = h('input', { type: 'checkbox', checked: !!o[op.key], onchange: (e) => { o[op.key] = e.target.checked; } });
         else if (op.type === 'select') inp = h('select', { onchange: (e) => { const v = op.options.find((x) => String(x.value) === e.target.value); o[op.key] = v ? v.value : e.target.value; } }, op.options.map((x) => h('option', { value: x.value, selected: String(x.value) === String(o[op.key]) }, x.label)));
-        else if (op.type === 'number') inp = h('input', { type: 'number', value: o[op.key], step: op.step || 'any', onchange: (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) o[op.key] = v; } });
+        else if (op.type === 'seg') inp = h('span', { class: 'opt-seg' }, op.options.map((x) => h('button', { class: o[op.key] === x.value ? 'on' : '', title: x.title || '', onclick: () => { o[op.key] = x.value; if (t.onOption) t.onOption(app, o); buildToolOpts(); ui.updateStatus(); } }, x.label)));
+        else if (op.type === 'color') inp = h('span', { class: 'opt-dots' }, SG.TextUI.COLORS.map((c) => h('button', { class: 'cdot' + (o[op.key] === c ? ' on' : ''), title: '颜色', style: { background: c }, onclick: () => { o[op.key] = c; if (t.onOption) t.onOption(app, o); buildToolOpts(); } })));
+        else if (op.type === 'number') inp = h('input', { type: 'number', value: o[op.key], step: op.step || 'any', onchange: (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { o[op.key] = v; if (t.onOption) t.onOption(app, o); } } });
         else inp = h('input', { type: 'text', value: o[op.key], onchange: (e) => { o[op.key] = e.target.value; } });
         const kids = [h('span', null, op.label), inp];
         if (op.type === 'ratio') {
@@ -340,7 +342,7 @@
       <h4>从题目新建</h4>
       <p>顶栏"新建" → "从题目新建"：粘贴题目文字，或上传 / 粘贴题目截图（含示意图）。AI 识别后会让你确认、修改题目信息（数据、动点、题目要求等），提交后自动画图，并在右侧"题目"标签页生成本题专属的控制面板：动点滑块、AI 设计的演示按钮（播放动点运动、跳到最值位置、作辅助线……）、"与原图同视角"按钮。题目求最值时，AI 与程序会各算一次并显示是否一致；不一致时可"一键检查问题"让 AI 找出原因并修正。识别和画图可以分别选用不同的模型和思考强度。</p>
       <h4>文字与左上角面板</h4>
-      <p>"文字"工具（<kbd>T</kbd>）：单击点、线或空白处放置文字，文字会跟随该点或线。文字中可以插入变量（如 ∠ABC = {ang:A,B,C}），随图形实时变化。单击图中任何文字可以编辑、隐藏，或添加到画布左上角的面板。要挪动文字、标签，先点左侧的"文字"，再按住它拖；平时按在上面拖不会挪动它。右侧"控制"标签页可以新建滑动条、按钮、开关、文字等控件，点 📌 "上屏"后显示在左上角面板中（可折叠、拖动）。导出图片时可以选择是否附带面板中的文字。</p>
+      <p>"文字"工具（<kbd>T</kbd>）：点一下就在那里写字，Enter 完成，Shift+Enter 换行。上方"写在"可以选：<b>跟随图形</b>——点在点、线、面上就挂在那里，点在空白处就挂到附近的点，图形转它跟着转；<b>平面上</b>——图形怎么转它都不动，只跟着画面平移、缩放。点已有的文字、点名可以直接改内容、颜色、字号或隐藏，按住可以挪。点"变量…"可以插入长度、角度等数值（如 ∠ABC = {ang:A,B,C}），随图形实时变化。用"选择"时单击文字会弹出菜单，可以添加到画布左上角的面板；平时按在文字上拖不会挪动它。右侧"控制"标签页可以新建滑动条、按钮、开关、文字等控件，点 📌 "上屏"后显示在左上角面板中（可折叠、拖动）。导出图片时可以选择是否附带面板中的文字。</p>
       <h4>画笔</h4>
       <p>左侧"画笔"：单指或笔直接书写，双指缩放、平移，笔迹会跟着走。讲完一题，点"移动"（M）把画面往上推，接着抄下一题就行，两道题的图各转各的。想旋转图形或选对象时，点工具条上的"选择"（V），再点"笔"（B）继续写。打开"跟随图形"后，写下的笔记会挂在附近的点或面上，跟着图形一起转；关闭时固定在屏幕上。"圈选"只会选中笔记，圈住后可以拖动、复制、删除、改颜色、开关跟随，或用"改挂到…"换一个点。橡皮有整笔擦、局部擦、圈选擦三种。<b>AI 笔</b>（A）：手写作图要求（如"过 A 作 BC 的垂线"），或手抄一道题，点"✦ 合成图形"，AI 认字后直接画出来；合成过的默认不重发，也可以圈选重发或全部重发。需要先在设置中填好 API Key。笔记随文件一起保存，导出图片时可以选择带不带。</p>
       <h4>黑板模式</h4>

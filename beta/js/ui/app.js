@@ -246,6 +246,7 @@
     }
     /** 生成显示列表；当前图形以外的图形停在各自的视角，单独画；锁定的不参与点选 */
     buildDL(exportMode, extra) {
+      if (SG.TextUI && !this.gliding) SG.TextUI.settle(this);
       const S = this.S, B = SG.Renderer.build, view = this.viewOptions(exportMode);
       const cur = this.figs.cur(), pins = S.figs.filter((f) => f !== cur);
       if (!pins.length) return B(S, this.cam, view, extra);

@@ -187,7 +187,7 @@
     settle() {
       this.app.figs.settle();
       const cam = this.cam, t0 = this.target, t1 = cam.target;
-      if (t0 !== t1) {
+      if (t0 !== t1 && !this.app.gliding) {
         const d = V.sub(t0, t1), dx = V.dot(cam.a1, d), dy = -V.dot(cam.a2, d);
         if (Math.hypot(dx, dy) > 1e-9 && this.strokes.some((s) => !s.a)) this.strokes = this.strokes.map((s) => (s.a ? s : this.shift(s, dx, dy)));
         this.target = t1;

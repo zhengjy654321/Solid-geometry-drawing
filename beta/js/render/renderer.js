@@ -561,10 +561,12 @@
       if (o.type !== 'mark') continue;
       const st = styleOf(o, o.style);
       if (o.def.kind === 'text') {
-        const p = P2(o.v.p);
-        const off = o.style.labelOffset || [6, -10];
+        const u = o.def.off, k = cam.scale, p = o.v.page ? [cam.cx + o.v.page[0] * k, cam.cy + o.v.page[1] * k] : P2(o.v.p);
+        if (u) { p[0] += u[0] * k; p[1] += u[1] * k; }
+        const off = o.style.labelOffset || (o.v.page || u ? [0, 0] : [6, -10]);
         const txt = SG.TextVars ? S.withScope(S.figOf(o.id), () => SG.TextVars.render(S, o.def.text)) : o.def.text;
-        dl.labels.push({ k: 'text', x: p[0] + off[0], y: p[1] + off[1], parts: parseText(txt), size: o.style.fontSize || (view.fontSize || 17) - 2, color: st.color, align: 'left', id: o.id, label: true, bg: o.style.bg ? 'rgba(255,255,255,0.8)' : null });
+        const size = o.style.fontSize || (view.fontSize || 17) - 2;
+        String(txt).split('\n').forEach((t, i) => dl.labels.push({ k: 'text', x: p[0] + off[0], y: p[1] + off[1] + i * size * 1.4, parts: parseText(t || ' '), size, color: st.color, align: 'left', bold: !!o.style.bold, id: o.id, label: true, bg: o.style.bg ? 'rgba(255,255,255,0.86)' : null }));
         continue;
       }
       const { a, o: O, b } = o.v;

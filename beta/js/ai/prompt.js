@@ -259,7 +259,7 @@
         }
         case 'curve': out.curves.push({ name: o.name, def: desc, closed: o.v.closed || undefined, hidden: o.hidden || undefined }); break;
         case 'surface': out.surfaces.push({ name: o.name, def: desc, params: o.def.vars, hidden: o.hidden || undefined }); break;
-        case 'mark': if (o.def.kind === 'text' && !o.hidden) out.texts.push({ text: o.def.text, at: o.def.at ? nm(o.def.at) : o.def.line ? ref(o.def.line) : pv(o.v.p) }); break;
+        case 'mark': if (o.def.kind === 'text' && !o.hidden) out.texts.push({ text: o.def.text, at: o.def.at ? nm(o.def.at) : o.def.line ? ref(o.def.line) : o.def.on ? ref(o.def.on.id) : o.v.page ? '平面上（不随图形转）' : pv(o.v.p) }); break;
         case 'sphere': out.spheres.push({ name: S.displayName(o), hidden: o.hidden || undefined, def: desc, center: pv(o.v.c), radius: r(o.v.r) }); break;
         case 'circle': out.circles.push({ id: o.id, def: desc, center: pv(o.v.c), radius: r(o.v.r), normal: pv(o.v.n) }); break;
         case 'fold': out.folds.push({ axis: nm(o.def.a) + nm(o.def.b), angle: o.def.angle }); break;

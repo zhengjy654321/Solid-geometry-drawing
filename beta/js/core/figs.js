@@ -21,13 +21,13 @@
       case 'tpl': if (!def.frame) def.frame = SG.Solids.frameDefault(); def.frame.o = V.add(def.frame.o, d); return true;
       case 'planeAxis': def.t = V.add(def.t || [0, 0, 0], d); return true;
       case 'flat': def.pos = V.add(def.pos, d); return true;
-      case 'text': if (def.at || def.line) return false; def.pos = V.add(def.pos || [0, 0, 0], d); return true;
+      case 'text': if (def.page) return true; if (def.at || def.line || def.on) return false; def.pos = V.add(def.pos || [0, 0, 0], d); return true;
       case 'curveF': case 'surfF': if (def.origin) return false; def.o = V.add(def.o || [0, 0, 0], d); return true;
       case 'folded': return moveDef(def.inner, d);
       default: return false;
     }
   }
-  const isRoot = (def) => def.kind === 'folded' ? isRoot(def.inner) : def.kind === 'free' || def.kind === 'tpl' || def.kind === 'planeAxis' || def.kind === 'flat' || def.kind === 'param' || ((def.kind === 'curveF' || def.kind === 'surfF') && !def.origin) || (def.kind === 'text' && !def.at && !def.line);
+  const isRoot = (def) => def.kind === 'folded' ? isRoot(def.inner) : def.kind === 'free' || def.kind === 'tpl' || def.kind === 'planeAxis' || def.kind === 'flat' || def.kind === 'param' || ((def.kind === 'curveF' || def.kind === 'surfF') && !def.origin) || (def.kind === 'text' && !def.at && !def.line && !def.on && !def.page);
 
   const P = SG.Scene.prototype;
   /** 对象属于哪个图形（没有分图形时为 null） */

@@ -287,17 +287,14 @@
   tool({ id: 'angleMark', label: '角标记（圆弧）', desc: '依次选 A、顶点 O、B', inputs: [Pe('点 A'), Pe('角的顶点'), Pe('点 B')], options: [{ key: 'count', label: '弧数', type: 'select', def: 1, options: [{ value: 1, label: '1' }, { value: 2, label: '2' }, { value: 3, label: '3' }] }], run: (app, a, o) => app.C.exec({ op: 'angleMark', points: a, count: +o.count }).main });
   tool({ id: 'textMark', label: '文字标注', desc: '在点旁边添加文字', inputs: [P('选择位置（点）')], options: [{ key: 'text', label: '文字', type: 'text', def: '' }], run: (app, a, o) => app.C.exec({ op: 'text', at: a[0], text: o.text || '文字' }).main });
   tool({
-    id: 'text', label: '文字', desc: '单击点（文字跟随该点）、线段（跟随线段中点）或空白处（固定位置）放置文字；文字中可插入随图形变化的变量，如 ∠ABC 的度数',
-    inputs: [{ type: 'point', create: true, label: '单击点、线段或空白处放置文字' }],
+    id: 'text', label: '文字', desc: '点一下就能写字：可以挂在点、线、面上跟着图形转，也可以写在平面上不转；点已有的文字、点名直接改，按住可以挪',
+    inputs: [{ type: 'point', create: true, label: '点一下要写字的地方' }],
+    options: [{ key: 'mode', label: '写在', type: 'seg', def: 'follow', options: [{ value: 'follow', label: '跟随图形', title: '挂在点、线、面上，跟着图形一起转' }, { value: 'page', label: '平面上', title: '写在屏幕这个平面上，图形转它不转' }] }, { key: 'size', label: '字号', type: 'number', def: 15, step: 1 }, { key: 'color', label: '颜色', type: 'color', def: '#1a1a1a' }],
     anchors: true,
+    onOption: (app, o) => UI.LS.set('sg.textOpt', o),
     click: (app, ui, x, y, ev, over) => {
       const hh = (over && over.hits) || ui.hitAll(x, y);
-      const lo = hh.line && app.S.map.get(hh.line);
-      let anchor;
-      if (hh.point) anchor = { at: hh.point };
-      else if (lo && SG.LINE_TYPES.has(lo.type)) anchor = { line: lo.id };
-      else { const sn = ui.snap(x, y, { altKey: true }); anchor = { pos: sn ? sn.pos : [0, 0, 0] }; }
-      return SG.TextUI.createText(app, anchor);
+      return SG.TextUI.write(app, x, y, hh, over && over.page ? 'page' : null);
     },
   });
   tool({ id: 'trace', label: '追踪轨迹', desc: '选择一个点，它移动时会留下轨迹线', inputs: [Pe('选择要追踪的点')], run: (app, a) => app.C.exec({ op: 'trace', point: a[0] }).main });

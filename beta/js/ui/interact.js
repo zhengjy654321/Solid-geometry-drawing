@@ -42,6 +42,7 @@
       const t = SG.Tools.byId[id];
       if (!t) return;
       if (t.action) { t.activate(this.app); return; }
+      if (SG.TextUI) SG.TextUI.closeBox();
       this.toolId = id;
       this.pinSel = [];
       this.clearLayer();
@@ -51,6 +52,7 @@
       if (!this.opts[id]) {
         this.opts[id] = {};
         for (const o of t.options || []) this.opts[id][o.key] = o.def;
+        if (id === 'text') Object.assign(this.opts[id], UI.LS.get('sg.textOpt', {}));
       }
       this.app.emit('tool', id);
       this.updateStatus();
@@ -647,7 +649,7 @@
       if (this.app.ink && this.app.ink.on && !this.app.ink.hand) { this.app.emit('status', '<b>画笔</b>：单指或笔书写，双指缩放、平移；鼠标右键拖动可旋转图形，想用手旋转、选对象就点"选择"（V），继续写点"笔"（B）。Esc 退出'); return; }
       const t = this.tool;
       let s;
-      if (this.toolId === 'text') extra = (extra ? extra + '　' : '') + '按住已有的文字、标签可以挪动';
+      if (this.toolId === 'text') { this.app.emit('status', '<b>文字</b>：点一下要写字的地方；点已有的文字、点名可以直接改，按住可以挪' + (extra ? '　<span style="color:#1f6fd1">' + UI.esc(extra) + '</span>' : '')); return; }
       if (this.toolId === 'lassoSel') s = '<b>圈选</b>：' + (this.app.sel.length ? '已选择 ' + this.app.sel.length + ' 个对象，可以重新圈；' : '按住拖动画一个圈，') + '按住 Shift 加选；上方可以勾选要圈哪几类。要旋转图形请回到"选择"（Esc）';
       else if (!t || this.toolId === 'select') {
         const n = this.app.sel.length;
@@ -679,6 +681,8 @@
           const o = this.S.map.get(hoverId);
           extra = this.describe(o);
         }
+      } else if (this.toolId === 'text') {
+        [hoverId, extra] = SG.TextUI.hover(app, x, y, this.hitAll(x, y));
       } else {
         const input = this.currentInput();
         if (input) {
@@ -1125,6 +1129,7 @@
           if (!d.moved && Math.hypot(x - d.x, y - d.y) < (d.touch ? 10 : 5)) return;
           if (d.still) { Object.assign(d, { kind: 'rotate', x, y }); cancelLong(); return; } // 只有选了"文字"工具才能挪标签和文字，平时按在上面拖就是转图
           const o = this.S.map.get(d.id);
+          if (d.lx != null && SG.TextUI.moveTo(this.app, o, d.lx + x - d.x, d.ly + y - d.y)) { d.moved = true; this.app.render(); return; }
           const anchor = o.type === 'measure' ? o.v.at : o.type === 'mark' ? o.v && o.v.p : o.v;
           if (anchor && Array.isArray(anchor) && d.lx != null) {
             // 文字随手指 / 鼠标平移，不会跳到光标处
@@ -1150,6 +1155,7 @@
         if (d && d.kind === 'lasso') { this.app.preview = []; if (d.pts.length > 3) this.lassoSelect(d.pts, d.add); else this.clickSelect(x, y, e); return; }
         if (d && d.kind === 'label') {
           if (d.moved) { this.app.pushUndo(d.snap); this.app.afterChange(); }
+          else if (this.toolId === 'text' && SG.TextUI.editHere(this.app, d.id)) { /* 文字工具里：点了直接改 */ }
           else { this.app.select(d.id); if (SG.TextUI) SG.TextUI.labelMenu(this.app, d.id, e.clientX, e.clientY); }
           return;
         }
@@ -1327,7 +1333,7 @@
       if (this.tool && this.tool.anchors) { // 文字：跟随这里的某个点、线，或固定位置
         const none = { point: null, line: null, face: null, sphere: null, label: null };
         for (const c of list) if (c.kind === 'point' || (c.kind === 'line' && SG.LINE_TYPES.has(this.S.map.get(c.id).type))) opts.push({ id: c.id, label: '跟随 ' + this.shortName(c.id), run: () => this.toolClick(x, y, ev, { hits: Object.assign({}, none, { [c.kind]: c.id }) }) });
-        opts.push({ id: null, label: '放在这里（固定位置）', run: () => this.toolClick(x, y, ev, { hits: none }) });
+        opts.push({ id: null, label: '写在平面上（不跟着转）', run: () => this.toolClick(x, y, ev, { hits: none, page: true }) });
         return opts;
       }
       if (!input || (this.tool && this.tool.click)) return opts;

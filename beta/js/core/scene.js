@@ -467,13 +467,19 @@
     deps: (d) => [d.a, d.o, d.b],
     eval: (d, c) => ({ a: c.pt(d.a), o: c.pt(d.o), b: c.pt(d.b) }),
   });
-  /** 文字：跟随点（at）、跟随线段中点（line），或固定在空间某处（pos） */
+  /**
+   * 文字放在哪：跟随点（at）、线（line，t 为线上的位置，默认中点）、面（on: {id,u,v}），或固定在空间某处（pos）——都随图形转；
+   * page: [x, y] 写在平面上，不随图形转（与画笔"跟随图形：关"相同，单位为视野中心起算的长度，tgt 为当时的视野中心）。
+   * off: [x, y] 离所挂位置的距离（同一单位，随缩放变）。
+   */
   reg('text', {
     type: 'mark',
-    deps: (d) => refsOf(d.at).concat(refsOf(d.line)),
+    deps: (d) => refsOf(d.at).concat(refsOf(d.line), d.on ? [d.on.id] : []),
     eval: (d, c) => {
+      if (d.page) return { page: d.page };
+      if (d.on) { const pl = c.plane(d.on.id); return { p: V.add(pl.o, V.add(V.scale(pl.u, d.on.u), V.scale(pl.v, d.on.v))) }; }
       if (d.at) return { p: c.pt(d.at) };
-      if (d.line) { const L = c.line(d.line); return { p: V.mid(L.a, L.b) }; }
+      if (d.line) { const L = c.line(d.line); return { p: d.t == null ? V.mid(L.a, L.b) : V.lerp(L.a, L.b, d.t) }; }
       return { p: d.pos || [0, 0, 0] };
     },
   });

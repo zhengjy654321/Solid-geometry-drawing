@@ -63,22 +63,155 @@
     }]);
   }
 
-  /** 新建文字（文字工具调用）。anchor: {at} | {line} | {pos} */
-  async function createText(app, anchor) {
-    const r = await editText(app, { title: '新建文字' });
-    if (!r) return;
+  // ================================================================ 文字放在哪
+  const COLORS = ['#1a1a1a', '#e03131', '#1f6fd1', '#2b8a3e', '#f08c00', '#7048e8'];
+  const r4 = (x) => Math.round(x * 1e4) / 1e4;
+  /** 视野中心变了（适应窗口等）：把平面上的文字换算到新的中心，屏幕位置不变 */
+  function settle(app) {
+    const cam = app.cam, t1 = cam.target;
+    for (const o of app.S.objects) {
+      const d = o.def;
+      if (d.kind !== 'text' || !d.page) continue;
+      const t0 = d.tgt || t1, w = SG.V.sub(t0, t1), dx = SG.V.dot(cam.a1, w), dy = -SG.V.dot(cam.a2, w);
+      if (Math.hypot(dx, dy) > 1e-9) { d.page = [d.page[0] + dx, d.page[1] + dy]; o.v = { page: d.page }; }
+      if (!d.tgt || SG.V.dist(t0, t1) > 1e-12) d.tgt = t1.slice();
+    }
+  }
+  const nameOf = (app, id) => { const o = app.S.map.get(id); return o ? (o.type === 'point' ? '点 ' : o.type === 'polygon' ? '面 ' : '') + app.S.displayName(o) : ''; };
+  /** 屏幕上 (x, y) 处的文字该挂在哪里。follow：点 → 线 → 面 → 附近的点（和画笔"跟随图形"一样）；page：不挂 */
+  function placeAt(app, x, y, mode, hh) {
+    const cam = app.cam, k = cam.scale, S = app.S, page = () => ({ page: [r4((x - cam.cx) / k), r4((y - cam.cy) / k)], tgt: cam.target.slice() });
+    if (mode === 'page') return page();
+    if (hh && hh.point) return { at: hh.point };
+    const lo = hh && hh.line && S.map.get(hh.line);
+    if (lo && SG.LINE_TYPES.has(lo.type) && lo.v) {
+      const c = app.figs.camOf(lo.id), a = c.project(lo.v.a), b = c.project(lo.v.b), q = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2;
+      const t = q > 1e-6 ? ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / q : 0.5;
+      return Object.assign({ line: lo.id }, Math.abs(t - 0.5) < 0.06 ? {} : { t: r4(Math.max(0, Math.min(1, t))) });
+    }
+    const f = hh && hh.face ? app.ink.faceAnchor(hh.face, x, y) : null;
+    const a = f || app.ink.autoAnchor([x - 4, y - 4, x + 4, y + 4]);
+    if (!a) return page(); // 画布上还没有图形
+    if (a.u != null) return { on: { id: a.id, u: a.u, v: a.v }, off: [0, 0] };
+    const p = app.figs.camOf(a.id).project(S.map.get(a.id).v);
+    return { at: a.id, off: [r4((x - p[0]) / k), r4((y - p[1]) / k)] };
+  }
+  /** 文字现在画在屏幕的哪里（第一行左端的中间） */
+  function spot(app, o) { const l = (app.dl && app.dl.labels || []).find((i) => i.id === o.id && i.k === 'text'); return l ? [l.x, l.y] : [app.cam.cx, app.cam.cy]; }
+  /** 换一种放法，屏幕位置不变 */
+  function hang(app, o, mode) {
+    const [x, y] = spot(app, o), pl = placeAt(app, x, y, mode, null);
+    for (const k of ['at', 'line', 't', 'on', 'off', 'pos', 'page', 'tgt']) delete o.def[k];
+    Object.assign(o.def, { at: null, line: null, pos: null }, pl);
+    delete o.style.labelOffset;
+  }
+  /** 拖到 (x, y)：按缩放单位记位置的文字（平面上的、挂在附近的）；其余返回 false，用原来的办法 */
+  function moveTo(app, o, x, y) {
+    if (o.type !== 'mark' || o.def.kind !== 'text' || !(o.def.page || o.def.off)) return false;
+    const cam = app.cam, k = cam.scale, b = o.def.page ? [cam.cx, cam.cy] : app.figs.camOf(o.id).project(o.v.p), q = [r4((x - b[0]) / k), r4((y - b[1]) / k)];
+    if (o.def.page) { o.def.page = q; o.def.tgt = cam.target.slice(); o.v = { page: q }; } else o.def.off = q;
+    delete o.style.labelOffset;
+    return true;
+  }
+  /** 说明挂在哪里 */
+  function where(app, o) {
+    const d = o.def;
+    return d.page ? '写在平面上，图形转它不转' : d.at ? '挂在' + nameOf(app, d.at) + ' 上，跟着图形转' : d.line ? '挂在' + nameOf(app, d.line) + ' 上，跟着图形转' : d.on ? '贴在' + nameOf(app, d.on.id) + ' 上，跟着图形转' : '固定在空间里，跟着图形转';
+  }
+  /** 文字工具里鼠标经过：返回 [要高亮的对象, 说明] */
+  function hover(app, x, y, hh) {
+    const S = app.S, mode = (app.ui.opts.text || {}).mode;
+    if (hh.label && (!hh.point || hh.pointDist > 5)) { const o = S.map.get(hh.label); return [hh.label, (o.type === 'mark' ? '这段文字' : S.displayName(o)) + '：点一下修改，按住挪动']; }
+    if (mode === 'page') return [null, '写在平面上，不跟着图形转'];
+    const p = placeAt(app, x, y, 'follow', hh), id = p.at || p.line || (p.on && p.on.id) || null;
+    return [id, where(app, { def: p })];
+  }
+
+  // ================================================================ 就地输入
+  let box = null;
+  const closeBox = () => { if (box) { const b = box; box = null; b.el.remove(); document.removeEventListener('pointerdown', b.out, true); } };
+  /**
+   * 在图上直接写。o: { x, y, value, color, size, mode（文字才有）, bold, bg, name（改的是点名等）, extra: [按钮], ok(值) }
+   * Enter 完成，Shift+Enter 换行，Esc 取消，点别处也算完成
+   */
+  function inline(app, o) {
+    closeBox();
+    const st = { color: o.color, size: o.size, mode: o.mode, bold: !!o.bold, bg: !!o.bg }, stage = app.canvas.parentElement;
+    return new Promise((done) => {
+      const ta = h('textarea', { class: 'ti-in', rows: 1, placeholder: o.name ? '名称' : '写点什么…' }); ta.value = o.value || '';
+      const look = () => { ta.style.color = st.color; ta.style.fontSize = Math.max(13, Math.min(30, st.size)) + 'px'; ta.style.fontWeight = st.bold ? 700 : 400; };
+      const end = (v) => { if (!box || box.el !== el) return; closeBox(); app.canvas.focus && app.canvas.focus(); done(v); };
+      const ok = () => { const t = ta.value.replace(/\s+$/, ''); end(t.trim() ? Object.assign({ text: t }, st) : null); };
+      const tog = (label, k, title, cls) => { const b = h('button', { class: (cls || '') + (st[k] ? ' on' : ''), title, onclick: () => { st[k] = !st[k]; b.classList.toggle('on', st[k]); look(); ta.focus(); } }, label); return b; };
+      const dots = COLORS.map((c) => h('button', { class: 'cdot' + (c === st.color ? ' on' : ''), title: '颜色', style: { background: c }, onclick: (e) => { st.color = c; for (const d of dots) d.classList.toggle('on', d === e.currentTarget); look(); ta.focus(); } }));
+      const sz = h('b', { class: 'ti-sz' }, st.size), step = (d) => () => { st.size = Math.max(8, Math.min(48, st.size + d)); sz.textContent = st.size; look(); ta.focus(); };
+      const seg = o.mode ? h('span', { class: 'opt-seg' }, [['follow', '跟随图形'], ['page', '平面上']].map(([v, l]) => h('button', { class: st.mode === v ? 'on' : '', onclick: (e) => { st.mode = v; for (const b of e.currentTarget.parentNode.children) b.classList.toggle('on', b === e.currentTarget); ta.focus(); } }, l))) : null;
+      const row = h('div', { class: 'ti-row' }, dots, o.name ? null : [h('i', { class: 'ti-sep' }), h('button', { title: '小一点', onclick: step(-1) }, '－'), sz, h('button', { title: '大一点', onclick: step(1) }, '＋'), tog('B', 'bold', '粗体', 'ti-b'), tog('底', 'bg', '垫白底，压在线上也看得清')]);
+      const row2 = h('div', { class: 'ti-row' }, seg, o.vars ? h('button', { title: '插入长度、角度等会跟着图形变的数值', onclick: () => { const v = Object.assign({ text: ta.value, vars: true }, st); end(v); } }, '变量…') : null, (o.extra || []).map(([l, fn, c]) => h('button', { class: c || '', onclick: () => { end(null); fn(); } }, l)), h('span', { style: { flex: 1 } }), h('button', { class: 'ti-ok', title: '完成 (Enter)', onclick: ok }, '✓ 完成'));
+      const el = h('div', { id: 'txin' }, ta, row, row2);
+      el.addEventListener('pointerdown', (e) => e.stopPropagation());
+      ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.isComposing) return; if (e.key === 'Enter' && !(e.shiftKey && !o.name)) { e.preventDefault(); ok(); } else if (e.key === 'Escape') { e.preventDefault(); end(null); } });
+      const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
+      ta.addEventListener('input', grow);
+      look();
+      stage.appendChild(el);
+      const W = stage.clientWidth, H = stage.clientHeight, w = el.offsetWidth, hh = el.offsetHeight;
+      el.style.left = Math.max(8, Math.min(W - w - 8, o.x - 12)) + 'px';
+      el.style.top = (o.y - 20 + hh > H - 8 ? Math.max(8, H - hh - 8) : Math.max(8, o.y - 20)) + 'px';
+      const out = (e) => { if (el.contains(e.target)) return; if (e.target.tagName === 'CANVAS') { e.stopPropagation(); e.preventDefault(); } ok(); }; // 这一下只算写完，不再另起一段
+      box = { el, out };
+      document.addEventListener('pointerdown', out, true);
+      grow();
+      ta.focus(); ta.select();
+    });
+  }
+  const remember = (app, st) => { const t = app.ui.opts.text; if (!t) return; Object.assign(t, { mode: st.mode, size: st.size, color: st.color }); UI.LS.set('sg.textOpt', t); app.emit('picks'); };
+  const styleTo = (o, r) => { o.style.color = r.color; o.style.fontSize = r.size; for (const k of ['bold', 'bg']) if (r[k]) o.style[k] = true; else delete o.style[k]; };
+
+  /** 文字工具：在 (x, y) 写字。返回新文字的 id */
+  async function write(app, x, y, hh, force) {
+    if (hh.label && (!hh.point || hh.pointDist > 5)) { editHere(app, hh.label); return null; }
+    const d = app.ui.opts.text || {}, p = hh.point && app.S.map.get(hh.point);
+    const extra = p && p.name && !p.style.label ? [['显示点名 ' + p.name, () => app.change('标签', () => { p.style.label = true; })]] : [];
+    let r = await inline(app, { x, y, color: d.color || COLORS[0], size: +d.size || 15, mode: force || d.mode || 'follow', vars: true, extra });
+    if (!r) return null;
+    if (!force) remember(app, r);
+    if (r.vars) { const q = await editText(app, { title: '新建文字', text: r.text, color: r.color, size: r.size }); if (!q) return null; r = Object.assign(r, q); }
     const id = app.change('文字', () => {
-      const o = app.S.map.get(app.C.exec(Object.assign({ op: 'text', text: r.text, color: r.color, size: r.size }, anchor)).main);
-      o.hidden = !r.show;
+      const o = app.S.map.get(app.C.exec({ op: 'text', text: r.text, place: placeAt(app, x, y, r.mode, hh) }).main);
+      styleTo(o, r);
+      if (r.show === false) o.hidden = true;
       return o.id;
     });
     if (id && r.pin) app.hudToggle('obj', id, true);
-    if (id) app.select(id);
     return id;
+  }
+  /** 文字工具里点了已有的文字、点名、度量：就地改。返回 false 表示改不了（弹菜单） */
+  function editHere(app, id) {
+    const S = app.S, o = S.map.get(id), [x, y] = o ? spot(app, o) : [0, 0];
+    if (!o) return false;
+    if (o.type === 'mark' && o.def.kind === 'text') {
+      const was = o.def.page ? 'page' : 'follow';
+      inline(app, { x, y, value: o.def.text, color: o.style.color, size: o.style.fontSize || 15, bold: o.style.bold, bg: o.style.bg, mode: was, vars: true, extra: [['删除', () => app.change('删除', () => S.remove(o.id)), 'danger']] }).then(async (r) => {
+        if (!r) return;
+        if (r.vars) { const q = await editText(app, { title: '编辑文字', text: r.text, color: r.color, size: r.size, show: !o.hidden, pin: app.hudHas('obj', o.id) }); if (!q) return; Object.assign(r, q); app.hudToggle('obj', o.id, q.pin); }
+        app.change('编辑文字', () => { if (r.mode !== was) hang(app, o, r.mode); o.def.text = r.text; styleTo(o, r); if (r.show != null) o.hidden = !r.show; });
+      });
+      return true;
+    }
+    if (!('label' in o.style) || !o.name) return false;
+    const key = o.type === 'point' ? 'labelColor' : 'color';
+    inline(app, { x: x - 6, y, value: o.name, name: true, color: o.style[key] || COLORS[0], size: 17, extra: [['隐藏标签', () => app.change('标签', () => { o.style.label = false; })]] }).then((r) => {
+      if (!r) return;
+      const nm = r.text.replace(/\s+/g, ''), c0 = o.style[key] || COLORS[0];
+      if (nm === o.name && r.color === c0) return;
+      app.change('修改标签', () => { if (nm !== o.name) app.C.setName(o, nm); if (r.color !== c0) o.style[key] = r.color; });
+    });
+    return true;
   }
 
   async function editExisting(app, o) {
-    const r = await editText(app, { title: '编辑文字', text: o.def.text, color: o.style.color, size: o.style.fontSize, show: !o.hidden, pin: app.hudHas('obj', o.id) });
+    const r = await editText(app, { title: '编辑文字', text: o.def.text, color: o.style.color, size: o.style.fontSize, bold: o.style.bold, show: !o.hidden, pin: app.hudHas('obj', o.id) });
     if (!r) return;
     app.change('编辑文字', () => { o.def.text = r.text; o.style.color = r.color; o.style.fontSize = r.size; o.hidden = !r.show; });
     app.hudToggle('obj', o.id, r.pin);
@@ -134,5 +267,5 @@
     return S.displayName(o);
   }
 
-  SG.TextUI = { editText, createText, editExisting, labelMenu, closeMenu, objText };
+  SG.TextUI = { COLORS, editText, editExisting, labelMenu, closeMenu, objText, settle, placeAt, hang, moveTo, where, hover, write, editHere, closeBox };
 })(globalThis.SG = globalThis.SG || {});
