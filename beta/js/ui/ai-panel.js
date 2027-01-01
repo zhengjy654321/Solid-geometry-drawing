@@ -114,11 +114,14 @@
       this.targets = null; // 正在问的图形：null 为自动（当前图形），否则为选定的图形 id
       this.app.on('draw', () => this.syncFigs());
       this.hint = h('span', { class: 'grow' });
-      // 输入框、模型、思考开关放在一起，固定在底部；上面只有聊天记录滚动
+      // 底部只占两行：输入框、一排按钮；不常动的（思考、附带）收在"思考 ▾"弹层里，往上弹出，不挤聊天记录
+      this.more = h('div', { class: 'ai-more' }, h('div', { class: 'ai-more-r' }, this.swThink, this.effSel), this.problemLbl, this.boardLbl, this.hint);
+      this.moreBtn = h('button', { class: 'btn ai-more-btn', title: '思考强度、附带题目、附带板书', onclick: () => this.more.classList.toggle('open') });
+      document.addEventListener('pointerdown', (e) => { if (!this.more.contains(e.target) && !this.moreBtn.contains(e.target)) this.more.classList.remove('open'); }, true);
+      for (const c of [this.chkProblem, this.chkBoard]) c.addEventListener('change', () => this.syncMore());
+      this.effSel.addEventListener('change', () => this.syncMore());
       p.appendChild(h('div', { class: 'ai-input' }, h('div', { class: 'ai-composer' }, this.figRow, this.input,
-        h('div', { class: 'row ai-opts' }, this.problemLbl, this.boardLbl, this.hint),
-        h('div', { class: 'ai-model' }, h('span', null, '模型'), this.modelSel.el, this.effSel),
-        h('div', { class: 'row ai-send' }, this.swThink, h('span', { style: { flex: 1 } }), this.sendBtn))));
+        h('div', { class: 'ai-model' }, this.modelSel.el, this.moreBtn, this.more, this.sendBtn))));
       this.updateModel();
       this.syncMode();
       this.syncProblem();
@@ -127,9 +130,8 @@
     }
     syncMode() {
       const chat = this.mode === 'chat';
-      this.input.placeholder = chat
-        ? '和 AI 讨论这道题或当前图形……\n例如：为什么 AC1 ⊥ 平面 A1BD？（Ctrl+Enter 发送）'
-        : '描述你想作的辅助线 / 辅助面 / 截面 / 控件……\n例如：过 BD 作与底面 ABCD 成 60° 的平面（Ctrl+Enter 发送）';
+      this.input.placeholder = chat ? '讨论这道题或当前图形……' : '描述辅助线、截面、控件……';
+      this.input.title = (chat ? '例如：为什么 AC1 ⊥ 平面 A1BD？' : '例如：过 BD 作与底面 ABCD 成 60° 的平面') + '（Ctrl+Enter 发送）';
       this.hint.textContent = chat ? '对话模式：AI 能看到当前图形，但不会作图' : '会把当前图形（以及选中的对象）一并发送给 AI';
       this.btnCmd.style.display = chat ? 'none' : '';
       this.pane.classList.toggle('chat-mode', chat);
@@ -190,6 +192,7 @@
       const has = !!(this.app.problem && this.app.problem.info);
       this.chkProblem.disabled = !has;
       this.problemLbl.classList.toggle('off', !has);
+      this.syncMore();
       this.problemLbl.title = has ? '把当前题目（题目信息与控制面板）一并发送给 AI' : '当前没有题目（可在"新建 → 从题目新建"中创建）';
     }
     setMode(v) {
@@ -215,7 +218,18 @@
       this.swThink.style.display = this.always() ? 'none' : '';
       this.effSel.setProvider(f && f.provider, cfg.effort);
       this.effSel.disabled = !on;
+      this.syncMore();
       this.effSel.title = on ? '思考强度：越高想得越久、越仔细，也更慢、更贵' : '开启思考后才能选择思考强度';
+    }
+
+    /** 弹层按钮上写明现在的状态，不点开也知道 */
+    syncMore() {
+      if (!this.moreBtn) return;
+      const on = this.cfg.think || this.always(), o = this.effSel.selectedOptions[0];
+      const t = [on ? '思考' + (o ? ' ' + o.textContent.replace('思考强度：', '').replace(/[（(].*/, '') : '') : '不思考'];
+      if (this.chkProblem.checked && !this.chkProblem.disabled) t.push('题目');
+      if (this.chkBoard.checked) t.push('板书');
+      this.moreBtn.textContent = t.join(' · ') + ' ▾';
     }
 
     add(cls, ...kids) {
