@@ -24,8 +24,8 @@
 
     // ------------------------------------------------------------ 引用解析
     obj(ref) {
-      const o = this.S.get(ref);
-      if (!o) err('找不到对象 "' + ref + '"');
+      const o = this.S.get(ref) || this.solidByVerts(ref);
+      if (!o) err('找不到对象 "' + ref + '"' + (/[-－—]|多面体|棱|立体/.test(ref) ? this.solidList() : ''));
       return o;
     }
     point(ref) {
@@ -82,12 +82,52 @@
       err('找不到平面 "' + ref + '"');
     }
     solid(ref) {
-      const o = this.S.get(ref);
-      if (!o) err('找不到立体 "' + ref + '"');
+      const o = this.S.get(ref) || this.solidByVerts(ref);
+      if (!o) err('找不到立体 "' + ref + '"' + this.solidList());
       if (o.type === 'solid') return o.id;
       if (o.parent && this.S.map.get(o.parent) && this.S.map.get(o.parent).type === 'solid') return o.parent;
       if (o.type === 'point' && o.def.kind === 'solidVertex') return o.def.solid;
-      err('"' + ref + '" 不是立体');
+      err('"' + ref + '" 不是立体' + this.solidList());
+    }
+    /** 名称对不上时按顶点找：P-ABCD、ABCD-P、PABCD、四棱锥P-ABCD 都是同一个立体。有两个顶点一样的就不猜 */
+    solidByVerts(ref) {
+      if (typeof ref !== 'string') return null;
+      const S = this.S, clean = (s) => String(s).replace(/[_{}\s]/g, ''), ns = splitNames(ref.replace(/[₀-₉]/g, (x) => '₀₁₂₃₄₅₆₇₈₉'.indexOf(x)).replace(/[\u4e00-\u9fff\s\-－—–]/g, '')).map(clean), want = new Set(ns);
+      if (want.size < 4 || want.size !== ns.length) return null;
+      let l = S.objects.filter((o) => o.type === 'solid' && o.verts && o.verts.length === want.size && o.verts.every((id) => S.map.get(id) && want.has(clean(S.map.get(id).name))));
+      if (l.length > 1 && S.scope) l = l.filter((o) => [null, S.scope].includes(S.figOf(o.id)));
+      if (l.length > 1) l = l.filter((o) => !o.hidden);
+      return l.length === 1 ? l[0] : null;
+    }
+    /** 报错时附上图里现有的立体，好让 AI（或人）一次改对 */
+    solidList() {
+      const S = this.S, l = S.objects.filter((o) => o.type === 'solid' && !o.hidden && o.dim !== 2 && (!S.scope || [null, S.scope].includes(S.figOf(o.id)))).map((o) => S.displayName(o)).filter(Boolean);
+      return l.length ? '。图里现有的立体：' + l.slice(0, 8).join('、') + (l.length > 8 ? ' 等' : '') : '。图里还没有立体';
+    }
+    /** 由点、面搭出的立体按形状起名：棱锥 P-ABCD，棱柱、棱台 ABCD-A1B1C1D1，认不出来的叫"多面体…"。faces 为各面的顶点 id */
+    shapeName(ids, faces) {
+      const S = this.S, nm = (id) => S.map.get(id).name || '', cmp = (a, b) => nm(a).localeCompare(nm(b), 'en', { numeric: true }), join = (l) => l.map(nm).join('');
+      const fin = (s) => { if (!S.nameUsed(s)) return s; for (let k = 2; k < 200; k++) if (!S.nameUsed(s + '(' + k + ')')) return s + '(' + k + ')'; return null; };
+      const other = () => S.freshName('多面体' + join(ids));
+      if (!ids.every(nm)) return other();
+      const nice = (f) => { const i = f.indexOf(f.slice().sort(cmp)[0]), r = f.slice(i).concat(f.slice(0, i)); return cmp(r[1], r[r.length - 1]) > 0 ? [r[0]].concat(r.slice(1).reverse()) : r; }; // 从字母最靠前的顶点开始，按 A、B、C 的方向绕
+      const tops = ids.filter((v) => faces.length === ids.length && faces.some((f) => f.length === ids.length - 1 && !f.includes(v)));
+      if (tops.length) {
+        const P = ['P', 'S', 'V'].map((x) => tops.find((v) => nm(v) === x)).find(Boolean) || tops[0];
+        return fin(nm(P) + '-' + join(nice(faces.find((f) => f.length === ids.length - 1 && !f.includes(P))))) || other();
+      }
+      const n = ids.length / 2, edge = (a, b) => faces.some((f) => f.some((x, i) => { const y = f[(i + 1) % f.length]; return (x === a && y === b) || (x === b && y === a); }));
+      let best = null;
+      if (n >= 3 && n % 1 === 0 && faces.length === n + 2) for (const f of faces) for (const g of faces) {
+        if (f === g || f.length !== n || g.length !== n || f.some((v) => g.includes(v))) continue;
+        const a = G.planePoly(f.map((v) => S.ctx.pt(v))), b = G.planePoly(g.map((v) => S.ctx.pt(v)));
+        if (!a || !b || V.len(V.cross(a.n, b.n)) > 1e-6) continue;
+        const lo = nice(f), up = lo.map((v) => { const l = g.filter((w) => edge(v, w)); return l.length === 1 ? l[0] : null; });
+        if (up.includes(null) || new Set(up).size !== n) continue;
+        const pair = lo.filter((v, i) => new RegExp('^' + nm(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + "_?[1'′]$").test(nm(up[i]))).length, plain = lo.filter((v) => !/\d/.test(nm(v))).length, k = [pair, plain];
+        if (!best || k[0] > best.k[0] || (k[0] === best.k[0] && (k[1] > best.k[1] || (k[1] === best.k[1] && join(lo) < join(best.lo))))) best = { k, lo, up };
+      }
+      return (best && fin(join(best.lo) + '-' + join(best.up))) || other();
     }
     findPolygon(ids) {
       const set = new Set(ids);
@@ -392,7 +432,7 @@
       so.edges = Array.from(edges.values()).map(([a, b]) => { const e = this.ensureSegment(a, b); if (!e.parent) e.parent = so.id; return e.id; });
       so.verts = ids.filter((id) => used.has(id));
       so.dim = 3;
-      so.name = this.S.freshName('多面体' + so.verts.map((id) => this.S.map.get(id).name).join(''));
+      so.name = c.name && !this.S.nameUsed(c.name) ? String(c.name).trim() : this.shapeName(so.verts, h.faces.map((f) => f.map((i) => ids[i])));
       return so;
     }
 

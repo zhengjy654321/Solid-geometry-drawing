@@ -486,7 +486,7 @@
     const so = S.add({ type: 'solid', name: null, def: { kind: 'polyh', pts: ids, faces } });
     this._shell(so, faces, ids);
     so.name = null;
-    if (c.name) this.setName(so, c.name); else so.name = S.freshName('多面体' + ids.map((id) => S.map.get(id).name).join(''));
+    if (c.name) this.setName(so, c.name); else so.name = this.shapeName(ids, faces);
     return so;
   };
   /** 给立体建立面、棱；已有的面、棱改归它所有 */

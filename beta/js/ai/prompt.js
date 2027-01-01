@@ -77,7 +77,7 @@
    - 平面图形（在 xOy 面上）：triEq(a), triRight(a=BC, b=AC, ∠C=90°), triIso(b 底边, h 高), square(a), rect(a, b), regPoly(n, a), parallelogram(a, b, ang), rhombus(a, ang), trapezoid(a 下底, b 上底, h, kind:"iso"|"right")
    可选 "origin":[x,y,z] 平移整个图形，"names":["A","B",...] 按顶点顺序指定名称。
 26. {"op":"extrude","base":["A","B","C"],"mode":"prism","height":2,"names":["A1","B1","C1"]} —— 以已有多边形为底面拉伸成直棱柱；mode 为 "pyramid" 时生成棱锥（给 "apex":"P" 使用已有点作顶点，否则在底面中心上方 height 处新建顶点）；mode 为 "frustum" 时生成棱台（"k" 为上底缩放比）
-27. {"op":"hull","points":["A","B","C","D","E"]} —— 由若干点生成凸多面体（自动生成面和棱，被遮挡的棱自动变虚线）。用户自己用点搭出的立体，用它来得到正确的虚实线。
+27. {"op":"hull","points":["A","B","C","D","E"]} —— 由若干点生成凸多面体（自动生成面和棱，被遮挡的棱自动变虚线）。用户自己用点搭出的立体，用它来得到正确的虚实线。会按形状自动命名（棱锥 "P-ABCD"、棱柱 "ABC-A1B1C1"，其他为 "多面体…"），也可以用 "name" 指定；后面的指令直接写题目里的名称。
 
 ## 球与圆
 28. {"op":"sphere","center":"O","radius":2} 或 {"op":"sphere","center":"O","through":"A"} —— 球（"display":"shaded"|"outline"|"wire"）

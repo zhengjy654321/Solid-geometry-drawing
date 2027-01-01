@@ -78,7 +78,7 @@
         return fmtNum(SG.G.polyArea(ns.map((n) => pt(S, n))), f);
       }
       case '体积': {
-        const o = S.get(arg);
+        const o = S.get(arg) || new SG.Commands(S).solidByVerts(arg);
         const sid = o && (o.type === 'solid' ? o.id : o.parent);
         return fmtNum(SG.Kinds.mVolume.eval({ solid: sid }, S.ctx).value, f);
       }
