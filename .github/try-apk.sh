@@ -5,11 +5,15 @@ shot() { n=$((n + 1)); adb exec-out screencap -p > "shots/$n-$1.png"; }
 dump() { for i in 1 2 3 4 5; do adb shell rm -f /sdcard/u.xml; adb shell uiautomator dump /sdcard/u.xml > /dev/null 2>&1; rm -f u.xml; adb pull /sdcard/u.xml u.xml > /dev/null 2>&1; grep -q 'text="[^"]' u.xml 2> /dev/null && return; sleep 2; done; }
 # 按文字找按钮并点一下；第二个参数 last 表示有好几个时点最后一个
 tap() { for k in 1 2 3; do dump; xy=$(python3 - "$1" "$2" <<'PY'
-import re, sys, html
-L = []
-for m in re.finditer(r'<node [^>]*>', open('u.xml', encoding='utf8').read()):
-    t = m.group(0); g = lambda a: html.unescape(re.search(r' ' + a + r'="([^"]*)"', t).group(1)); x = list(map(int, re.findall(r'\d+', g('bounds'))))
-    if (sys.argv[1] in g('text') or sys.argv[1] in g('content-desc')) and x[2] > x[0] and x[3] > x[1]: L.append(x)
+import re, sys
+import xml.etree.ElementTree as E
+L = []; X = [] # X：文字完全一样的，优先
+for t in E.parse('u.xml').iter('node'):
+    x = list(map(int, re.findall(r'-?\d+', t.get('bounds') or '')))
+    if len(x) == 4 and (sys.argv[1] in (t.get('text') or '') or sys.argv[1] in (t.get('content-desc') or '')) and x[2] > x[0] and x[3] > x[1]:
+        L.append(x)
+        if sys.argv[1] in (t.get('text'), t.get('content-desc')): X.append(x)
+L = X or L
 if L: x = L[-1 if sys.argv[2:] == ['last'] else 0]; print((x[0] + x[2]) // 2, (x[1] + x[3]) // 2)
 PY
 ); [ -n "$xy" ] && break; sleep 3; done; if [ -n "$xy" ]; then echo "  点“$1” → $xy"; adb shell input tap $xy; sleep 4; else echo "  没找到“$1”"; grep -o ' text="[^"]\+"' u.xml | head -30 | tr '\n' ' '; echo; fi; }
@@ -24,8 +28,10 @@ adb logcat -c; open; sleep 12; shot 打开; want 能打开 $P
 tap 官网; sleep 5; shot 点官网; want "点官网跳到浏览器" "chrome\|browser\|ResolverActivity"
 open; tap 确认; shot 关掉公告
 tap 立体几何绘图器; sleep 3; shot 点图标; want "点左上角图标跳到浏览器" "chrome\|browser\|ResolverActivity"; open
-tap 保存; tap 保存 last; sleep 3; shot 保存; want "保存弹出系统分享" "chooser\|resolver"
-adb shell input keyevent BACK; sleep 2; open
-tap 导出; shot 导出菜单; tap 图片; shot 导出窗口; tap 导出 last; sleep 5; shot 导出图片; echo "导出图片后前面的是 $(top)"
+tap 立体; shot 立体菜单; tap 正方体; shot 正方体; tap 确定 last; shot 画好
+share() { want "$1弹出系统分享" "chooser\|resolver"; shot "$1"; adb shell input keyevent BACK; sleep 2; open; }
+tap 保存; tap 保存 last; sleep 3; share 保存
+tap "导出 ▾"; shot 导出菜单; tap "导出 PNG 图片"; sleep 4; share 导出图片
+tap "导出 ▾"; tap "可交互网页…"; shot 网页窗口; tap 导出 last; sleep 6; share 导出网页
 adb logcat -d | grep -i "Capacitor" | grep -v nativeloader | tail -60 > shots/log.txt
 grep -i "uncaught\|保存失败\|error" shots/log.txt | head; exit $bad
