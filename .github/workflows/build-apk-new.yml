@@ -1,0 +1,100 @@
+name: 编译新版 APK
+
+# 只能手动运行。取 sogeomath/sogeomath.github.io 里最新的画图器（app 文件夹），用本仓库的签名打包。
+# 先发布成“预发布”，手机上试过没问题再转正；不影响本仓库的网页和原来的打包流程。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: sogeomath/sogeomath.github.io, path: new }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: 准备网页文件
+        run: |
+          mkdir www && cd new/app && cp -r index.html css js fonts docs version.txt ../../www/
+          cd ../.. && rm -rf new && echo "画图器版本 $(cat www/version.txt)"
+      - name: 生成安卓工程与图标
+        run: |
+          npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor/assets@3
+          npx cap add android
+          npx capacitor-assets generate --android --iconBackgroundColor '#0d1526' --splashBackgroundColor '#0d1526'
+          npx cap sync android
+          grep -q capacitor-filesystem android/capacitor.settings.gradle && grep -q capacitor-share android/capacitor.settings.gradle || { echo "插件未装入"; exit 1; }
+          # 版本号要比旧版（1.0.4）大，才能直接覆盖安装
+          sed -i "s/versionCode 1/versionCode $((100 + ${{ github.run_number }}))/; s/versionName \"1.0\"/versionName \"2.0.${{ github.run_number }}\"/" android/app/build.gradle
+          grep -n "versionCode\|versionName" android/app/build.gradle
+      - name: 编译并签名
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          cd android
+          ./gradlew assembleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          cp app/build/outputs/apk/release/app-release.apk ../Sogeo.apk
+          rm -f "$RUNNER_TEMP/release.jks"
+      - name: 和旧版核对签名
+        run: |
+          curl -sSL -o old.apk https://github.com/zhengjy654321/Solid-geometry-drawing/releases/download/v1.0.4/Sogeo.apk
+          T=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
+          a=$("$T/apksigner" verify --print-certs Sogeo.apk | grep -m1 'SHA-256'); b=$("$T/apksigner" verify --print-certs old.apk | grep -m1 'SHA-256')
+          [ -n "$a" ] && [ "$a" = "$b" ] && echo "✓ 签名和 1.0.4 相同，可以覆盖安装" || { echo "✗ 签名和旧版不同"; exit 1; }
+          "$T/aapt" dump badging Sogeo.apk | head -3
+          unzip -l Sogeo.apk | grep -c "assets/public/"
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: "*.apk" }
+
+  # 在虚拟手机上装旧版、盖上新版、打开、导出，全程截图
+  try:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk }
+      - name: 打开硬件加速
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash .github/try-apk.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots }
+
+  release:
+    needs: [build, try]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: apk }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0.${{ github.run_number }}
+          name: Sogeo 2.0.${{ github.run_number }}（试用）
+          body: 安卓安装包，内容是新版画图器。下载 Sogeo.apk，在手机上打开安装，可以直接盖在旧版上。
+          prerelease: true
+          files: Sogeo.apk
