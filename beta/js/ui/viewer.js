@@ -8,16 +8,17 @@
   const D = window.SG_DATA, $ = (id) => document.getElementById(id);
 
   // ------------------------------------------------------------ 页面
-  const B = (act, label, title, cls) => h('button', { 'data-act': act, title, class: cls || '' }, label);
+  // “图标 文字”：手机上只留图标
+  const B = (act, label, title, cls) => { const i = label.search(/^[^\x00-\x7f] /) ? -1 : 2; return h('button', { 'data-act': act, title, class: cls || '' }, i < 0 ? label : [label.slice(0, i), h('span', { class: 'vw-t' }, label.slice(i))]); };
   const pane = (t) => h('div', { class: 'pane', id: 'pane-' + t });
   document.body.append(
     h('header', { id: 'topbar' }, h('div', { class: 'brand', html: D.logo + '<span class="nm"><b>SOGEO</b><span class="vw-name"></span></span>' }),
       h('div', { class: 'group vw-views' }, h('span', { class: 'lbl' }, '视图'), B('view:32:18', '斜视', '默认斜视图'), B('view:0:0', '正', '正视图'), B('view:90:0', '侧', '侧视图'), B('view:0:89.9', '俯', '俯视图'), B('oblique', '斜二测', '斜二测画法'), B('fit', '适应', '适应窗口')),
       h('div', { class: 'group' }, B('labels', 'Aa 标签', '显示 / 隐藏点的标签'), B('reset', '↩ 复原', '回到刚打开时的样子')),
       h('div', { class: 'spacer' }),
-      h('div', { class: 'group' }, B('full', '⛶ 全屏', '全屏'), B('panel', '☰ 面板', '显示 / 收起右侧面板'), B('go:ai', '✦ AI 辅助', '到网页版用 AI 接着画', 'accent'), B('go:edit', '✎ 编辑', '到网页版编辑这张图', 'accent vw-edit'))),
+      h('div', { class: 'group' }, B('panel', '☰ 面板', '显示 / 收起右侧面板'), B('go:board', '⛶ 黑板', '到网页版用黑板模式讲课'), B('go:pen', '✎ 批注', '到网页版在图上写字、批注'), B('go:ai', '✦ AI 辅助', '到网页版用 AI 接着画', 'accent'), B('go:edit', '▭ 编辑', '到网页版编辑这张图', 'accent vw-edit'))),
     h('div', { id: 'main' },
-      h('section', { id: 'stage' }, h('canvas', { id: 'cv' }), h('div', { id: 'hud', class: 'hidden' }), h('div', { id: 'viewctl' }), h('div', { id: 'zoomctl' }, B('zoomIn', '＋', '放大'), B('zoomOut', '－', '缩小'))),
+      h('section', { id: 'stage' }, h('canvas', { id: 'cv' }), h('div', { id: 'hud', class: 'hidden' }), h('div', { id: 'viewctl' }), h('button', { id: 'vw-pen', 'data-act': 'go:pen', title: '画笔：到网页版在图上写字、批注', html: '<svg viewBox="0 0 24 24"><path d="M4.5 19.5l1.1-4.6L16.2 4.3a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8L9.1 18.4z" fill="currentColor" fill-opacity=".14"/><path d="M4.5 19.5l1.1-4.6L16.2 4.3a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8L9.1 18.4zM14.2 6.3l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' }), h('div', { id: 'zoomctl' }, B('zoomIn', '＋', '放大'), B('zoomOut', '－', '缩小'))),
       h('aside', { id: 'side' }, h('div', { class: 'tabs' }), h('div', { class: 'tabpanes' }, pane('problem'), pane('controls'), pane('data')))),
     h('div', { id: 'modal', class: 'hidden' }, h('div', { class: 'modal-box' })), h('div', { id: 'toast' }));
 
@@ -124,8 +125,8 @@
   const current = () => ({ file: JSON.parse(JSON.stringify(app.fileData())), name: D.name, fileName: D.fileName, images: D.images, size: [app.canvas.clientWidth, app.canvas.clientHeight] });
   async function go(tab) {
     const d = current(), code = await packed(JSON.stringify(d)), small = code.length < 30000; // 先准备好，点“确定”时马上打开，不会被浏览器拦
-    const msg = tab === 'ai' ? '即将跳转到网页版 Sogeo，用 AI 辅助编辑这张图。' : '即将跳转到网页版 Sogeo 进行编辑。';
-    await UI.modal(tab === 'ai' ? 'AI 辅助' : '编辑', h('div', { style: { lineHeight: 1.9 } }, msg, h('div', { class: 'note' }, '图会直接带过去，不用重新导入。需要联网。')), [{ label: '取消', value: null }, {
+    const [name, msg] = { ai: ['AI 辅助', '即将跳转到网页版 Sogeo，用 AI 辅助编辑这张图。'], board: ['黑板', '即将跳转到网页版 Sogeo，用黑板模式打开这张图。'], pen: ['批注', '即将跳转到网页版 Sogeo，用画笔批注这张图。'], edit: ['编辑', '即将跳转到网页版 Sogeo 进行编辑。'] }[tab];
+    await UI.modal(name, h('div', { style: { lineHeight: 1.9 } }, msg, h('div', { class: 'note' }, '图会直接带过去，不用重新导入。需要联网。')), [{ label: '取消', value: null }, {
       label: '确定', primary: true,
       onClick: () => {
         const u = D.home + '#open=' + tab + ':' + (small ? code : '');
@@ -142,12 +143,11 @@
   const act = {
     view: (a, e) => app.setView(+a, +e), fit: () => app.fit(), reset: () => { load(); UI.toast('已回到刚打开时的样子'); }, labels: () => { const p = app.S.objects.filter((o) => o.type === 'point' && !o.hidden), on = p.some((o) => !o.style.label); for (const o of p) o.style.label = on; app.render(); },
     oblique: () => { if (!app.figs.turnable()) return; app.cam.mode = app.cam.mode === 'oblique' ? 'ortho' : 'oblique'; app.cam.yaw = 0; app.cam.update(); if (app.figs.list.length < 2) app.fit(); app.emit('viewmode'); app.render(); },
-    full: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {})), panel: () => panel(document.body.classList.contains('side-hidden')),
+    panel: () => panel(document.body.classList.contains('side-hidden')),
     zoomIn: () => app.ui.zoomAt(app.cam.w / 2, app.cam.h / 2, 1.25), zoomOut: () => app.ui.zoomAt(app.cam.w / 2, app.cam.h / 2, 0.8), go,
   };
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (!b) return; const [n, ...a] = b.dataset.act.split(':'); if (act[n]) act[n](...a); });
   app.on('viewmode', () => document.querySelector('[data-act=oblique]').classList.toggle('on', app.cam.mode === 'oblique'));
-  if (!document.documentElement.requestFullscreen) document.querySelector('[data-act=full]').remove();
 
   panel(true);
   show(has.problem ? 'problem' : has.controls ? 'controls' : 'data');

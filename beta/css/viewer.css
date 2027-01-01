@@ -10,6 +10,8 @@ body.viewer .sec h5 { justify-content: flex-start; font-size: 14px; }
 .vw-img { display: block; max-width: 100%; border-radius: 10px; margin-top: 8px; }
 /* 手机、竖屏：面板放到下面，不盖住图 */
 @media (max-width: 800px) {
-  body.viewer #main { flex-direction: column; } body.viewer #side { position: static; width: auto; height: 42%; flex: none; box-shadow: var(--sh1); } body.viewer #topbar :is(.vw-views, [data-act=full]) { display: none; }
+  body.viewer #main { flex-direction: column; } body.viewer #side { position: static; width: auto; height: 42%; flex: none; box-shadow: var(--sh1); } body.viewer #topbar .vw-views { display: none; }
   body.viewer #topbar { overflow: visible; } body.viewer .vw-name { max-width: 76px; } body.viewer .brand svg { width: 28px; height: 28px; } body.viewer #topbar button { padding-left: 6px; padding-right: 6px; } body.viewer #topbar [data-act=labels] { display: none; } body.viewer #topbar .group { flex-shrink: 1; }
 }
+#vw-pen { position: absolute; z-index: 10; left: 12px; bottom: 12px; width: 46px; height: 46px; display: grid; place-items: center; padding: 0; border-radius: 50%; color: var(--accent); background: var(--float); -webkit-backdrop-filter: blur(16px) saturate(180%); backdrop-filter: blur(16px) saturate(180%); border: 1px solid var(--rim); box-shadow: var(--edge), 0 0 0 .5px rgba(22, 40, 80, .14), var(--sh1); } #vw-pen:hover { background: #fff; } #vw-pen svg { width: 24px; height: 24px; }
+@media (max-width: 800px) { body.viewer #topbar button:not(.accent) .vw-t { display: none; } body.viewer #topbar button:not(.accent) { padding: 7px 5px; font-size: 15px; } body.viewer #topbar button.accent { padding: 7px 6px; } body.viewer #topbar button.vw-edit { margin-left: 4px; } body.viewer #topbar .group { padding: 0 1px; gap: 1px; } body.viewer #topbar .group + .group::before { display: none; } }

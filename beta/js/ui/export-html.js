@@ -1,7 +1,7 @@
 /*
  * 导出可交互网页：把绘图、题目面板、控件的代码和这张图的数据装进一个 HTML 文件，没网也能打开。
  * 不含任何密钥、激活码、AI 接口代码；外壳见 viewer.js。
- * 右上角的"AI 辅助 / 编辑"跳到网页版，并把图直接交过去（receive）。
+ * "黑板 / 批注 / AI 辅助 / 编辑"跳到网页版，并把图直接交过去（receive）。
  */
 (function (SG) {
   'use strict';
@@ -52,7 +52,7 @@
   };
   /** 网址里带着图（图不大时），或由打开它的那个文件发过来（图大时） */
   async function receive(app) {
-    const m = /^#open=(ai|edit):(\w[\w-]*)?$/.exec(location.hash);
+    const m = /^#open=(ai|edit|board|pen):(\w[\w-]*)?$/.exec(location.hash);
     const take = async (pack) => {
       try { sessionStorage.setItem(KEY, JSON.stringify(pack)); } catch (e) { /* 太大就不留底 */ }
       await accept(app, pack);
@@ -85,7 +85,9 @@
     if (app.problem && Array.isArray(d.images)) app.problem.images = d.images.filter((x) => /^data:image\//.test(x)).map((x, i) => ({ dataUrl: x, name: '图 ' + (i + 1) }));
     if (d.size) { const c = app.canvas, k = Math.min(c.clientWidth / d.size[0], c.clientHeight / d.size[1]); if (k > 0 && isFinite(k)) { app.cam.scale *= k; app.cam.panX *= k; app.cam.panY *= k; } }
     app.render(); app.autosave();
-    if (tab === 'ai') app.emit('openTab', 'ai'); else if (app.problem) app.emit('openProblemTab');
+    if (tab === 'ai') app.emit('openTab', 'ai');
+    else if (tab === 'board') app.board.set(true);
+    else if (tab === 'pen') { app.ink.setOn(true); app.ink.set('tool', 'pen'); } else if (app.problem) app.emit('openProblemTab');
     UI.toast('已打开 ' + (d.name || '图形') + '，可以继续编辑了', 'ok');
   }
 
