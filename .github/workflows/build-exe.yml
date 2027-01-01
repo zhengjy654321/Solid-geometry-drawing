@@ -1,0 +1,52 @@
+name: 编译电脑版 EXE
+
+# 只能手动运行。取 sogeomath/sogeomath.github.io 里最新的画图器，打成 Windows 安装版和免安装版。
+# 在 Windows 上真的安装、打开、画图、保存一遍，通过了才发布（先是“预发布”）。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults: { run: { shell: bash, working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: sogeomath/sogeomath.github.io, path: new }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: 准备网页文件
+        run: |
+          mkdir www && cp -r ../new/app/{index.html,css,js,fonts,docs,version.txt} www/ && echo "画图器版本 $(cat www/version.txt)"
+          npm pkg set version=2.0.${{ github.run_number }}
+      - name: 打包
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+        run: npm i --no-audit --no-fund && npx electron-builder --win --publish never && ls -l dist/*.exe
+      - name: 安装后试用
+        run: |
+          npm i --no-save --no-audit --no-fund playwright@1
+          ./dist/Sogeo-Setup.exe //S; for i in $(seq 1 40); do E=$(ls "$LOCALAPPDATA"/Programs/*/Sogeo.exe 2>/dev/null | head -1); [ -n "$E" ] && break; sleep 2; done
+          [ -n "$E" ] || { echo "✗ 没有装上"; exit 1; }; echo "✓ 安装好了：$E"; sleep 5
+          node test.js "$(cygpath -w "$E")" shots
+      - name: 免安装版能不能打开
+        shell: pwsh
+        run: |
+          Get-Process Sogeo -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Process .\dist\Sogeo-Portable.exe; $t = $null
+          for ($i = 0; $i -lt 40; $i++) { Start-Sleep 2; $t = Get-Process | Where-Object { $_.MainWindowTitle -like 'Sogeo*' } | Select-Object -First 1; if ($t) { break } }
+          if (-not $t) { Write-Host '✗ 免安装版没有打开'; exit 1 }; Write-Host "✓ 免安装版打开了：$($t.MainWindowTitle)，用了约 $(($i + 1) * 2) 秒"; Start-Sleep 5
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [System.Windows.Forms.SystemInformation]::VirtualScreen; $m = New-Object System.Drawing.Bitmap $b.Width, $b.Height; [System.Drawing.Graphics]::FromImage($m).CopyFromScreen(0, 0, 0, 0, $m.Size); $m.Save("$PWD\shots\4-portable.png")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: desktop/shots }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: win-v2.0.${{ github.run_number }}
+          name: Sogeo 电脑版 2.0.${{ github.run_number }}（试用）
+          body: "Windows 10 / 11（64 位）。Sogeo-Setup.exe 是安装版；Sogeo-Portable.exe 免安装，双击就开，适合放 U 盘。第一次打开如果弹蓝色提示，点“更多信息 → 仍要运行”。"
+          prerelease: true
+          files: desktop/dist/Sogeo-*.exe

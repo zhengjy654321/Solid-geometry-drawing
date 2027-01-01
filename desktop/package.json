@@ -1,0 +1,19 @@
+{
+  "name": "sogeo",
+  "productName": "Sogeo",
+  "version": "2.0.0",
+  "description": "Sogeo 立体几何绘图器",
+  "author": "Sogeo",
+  "private": true,
+  "main": "main.js",
+  "scripts": { "start": "electron ." },
+  "devDependencies": { "electron": "45.8.3", "electron-builder": "26.18.0" },
+  "build": {
+    "appId": "com.zjy.sogeo.desktop",
+    "files": ["main.js", "preload.js", "icon.png", "www/**"],
+    "electronLanguages": ["zh-CN", "en-US"],
+    "win": { "icon": "icon.png", "target": [{ "target": "nsis", "arch": "x64" }, { "target": "portable", "arch": "x64" }] },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "shortcutName": "Sogeo 立体几何绘图器", "artifactName": "Sogeo-Setup.${ext}" },
+    "portable": { "artifactName": "Sogeo-Portable.${ext}" }
+  }
+}
