@@ -923,6 +923,7 @@
     }
     /** 右侧的小面板：点能怎么移动。拖动一开始就出现，松手后留着，点别处或 ✕ 才消失 */
     showDir(o) {
+      this.dirSel = this.app.sel.join();
       if (!this.canDir(o)) { this.hideDir(); return; }
       let el = this.dirEl;
       if (!el) {
@@ -1003,7 +1004,7 @@
       this.app.on('select', () => {
         this.syncBar();
         const s = this.app.selected();
-        if (s.length === 1 && s[0].type === 'point' && this.canDir(s[0]) && this.toolId === 'select') { if (!this.pickDir) this.showDir(s[0]); } else if (s.length && !this.pickDir) this.hideDir();
+        if (s.length === 1 && s[0].type === 'point' && this.canDir(s[0]) && this.toolId === 'select') { if (!this.pickDir) this.showDir(s[0]); } else if (s.length && !this.pickDir && !(this.dirFor && this.dirSel === this.app.sel.join())) this.hideDir(); // 选中的没换（例如选着一个面去拖点，松手时刷新了一下）就不收
       });
       this.app.on('change', () => {
         this.syncBar();

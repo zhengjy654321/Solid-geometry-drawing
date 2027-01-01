@@ -116,7 +116,7 @@
     }
     pushUndo(snap) {
       this.undoStack.push(snap);
-      if (this.undoStack.length > 300) this.undoStack.shift();
+      if (this.undoStack.length > 500) this.undoStack.shift();
       this.redoStack = [];
     }
     /** raw：直接撤销；否则工具做到一半时先退回上一步 */
@@ -481,7 +481,7 @@
       scale = scale || 3;
       const dl = this.exportDL();
       const tmp = document.createElement('canvas');
-      const box = SG.HUD ? SG.HUD.addToExport(this, dl, SG.Backend.contentBox(dl)) : SG.Backend.contentBox(dl);
+      const box = SG.HUD ? SG.HUD.addToExport(this, dl, SG.Export.measure(dl)) : SG.Export.measure(dl);
       const m = 16;
       tmp.width = Math.ceil((box.w + 2 * m) * scale);
       tmp.height = Math.ceil((box.h + 2 * m) * scale);
@@ -497,7 +497,7 @@
     }
     exportSVG() {
       const dl = this.exportDL();
-      const box = SG.HUD ? SG.HUD.addToExport(this, dl, SG.Backend.contentBox(dl)) : SG.Backend.contentBox(dl);
+      const box = SG.HUD ? SG.HUD.addToExport(this, dl, SG.Export.measure(dl)) : SG.Export.measure(dl);
       const m = 16;
       const svg = SG.Backend.toSVG(dl, { x: box.x - m, y: box.y - m, w: box.w + 2 * m, h: box.h + 2 * m }, this.board ? this.board.bg(true) : '#fff');
       UI.download(this.baseName() + '.svg', svg, 'image/svg+xml');

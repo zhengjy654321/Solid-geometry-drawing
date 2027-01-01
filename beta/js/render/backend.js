@@ -127,6 +127,9 @@
     }
   }
 
+  let pen;
+  /** 一段文字的实际宽度 */
+  function textWidth(it) { pen = pen || document.createElement('canvas').getContext('2d'); let w = 0; for (const p of it.parts) { pen.font = font(it, p.sub); w += pen.measureText(p.t).width; } return w; }
   /** 显示列表内容的包围盒 */
   function contentBox(dl) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -136,8 +139,8 @@
         if (it.pts) it.pts.forEach((p) => add(p[0], p[1]));
         if (it.k === 'dot') { add(it.x - it.r, it.y - it.r); add(it.x + it.r, it.y + it.r); }
         if (it.k === 'text') {
-          const w = it.parts.reduce((s, p) => s + p.t.length * it.size * 0.6, 0);
-          const xs = it.align === 'center' ? it.x - w / 2 : it.x;
+          const w = typeof document === 'undefined' ? it.parts.reduce((s, p) => s + p.t.length * it.size * 0.6, 0) : textWidth(it);
+          const xs = it.align === 'center' ? it.x - w / 2 : it.align === 'right' ? it.x - w : it.x;
           add(xs, it.y - it.size); add(xs + w, it.y + it.size);
         }
       }

@@ -261,6 +261,9 @@ body.board.pen-vis:not(.pen-on) #status { bottom: var(--st); }
 .pp-pin { opacity: 1; color: #45546d; } .ai-tips { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent); }
 #toolopts .opt { flex-wrap: wrap; max-width: 100%; } .pane > .sec:not(:first-child) { margin-top: 16px; }
 @media (max-width: 1100px) { #side { width: 312px; } }
+/* 顶栏放不下、要左右滑时：左边的标志名称、右边的设置和说明固定不动 */
+#topbar.t5 .brand, #topbar.t5 .tail { position: sticky; z-index: 3; flex: none; align-self: stretch; display: flex; align-items: center; background: #edf2fa; } #topbar.t5 .brand { left: 0; margin: 0 2px 0 0; padding: 0 8px 0 8px; border-radius: 16px 0 0 16px; box-shadow: 10px 0 12px -8px rgba(38, 62, 104, .28); } #topbar.t5 .tail { right: 0; padding: 0 5px; border-radius: 0 16px 16px 0; box-shadow: -10px 0 12px -8px rgba(38, 62, 104, .28); } #topbar.t5 { padding: 0; } #topbar.t5 .tail::before { display: none; }
+@media (max-width: 560px) { #topbar.t5 .brand { padding: 0 6px; gap: 6px; } #topbar.t5 .brand svg { width: 28px; height: 28px; } #topbar.t5 .brand .nm b { font-size: 12.5px; letter-spacing: .08em; } #topbar.t5 .brand .nm span { font-size: 9.5px; letter-spacing: 0; } #topbar.t5 .tail button { padding: 7px 5px; } }
 @media (max-width: 1000px) {
   #topbar { margin: 6px 6px 0; height: 48px; padding: 0 6px; } #main { top: 60px; left: 6px; right: 6px; bottom: 6px; gap: 6px; } #topbar .dropdown .dd-menu { position: fixed; top: 58px; left: auto; }
   #side { width: min(350px, 94vw); background: rgba(238, 243, 251, .93); -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%); box-shadow: var(--edge), -10px 0 40px rgba(22, 40, 80, .26); } #side .tabs .side-close { padding: 8px 10px; } #flyout { left: 78px; max-width: calc(100vw - 100px); } body.board #viewctl { bottom: var(--qb); }

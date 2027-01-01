@@ -41,35 +41,107 @@
   }
 
   // ================================================================ 取画面
-  /** 选中的对象连同它们的顶点、棱、面；whole 为 true 时取整个图形 */
-  function pickSet(app, whole) {
-    const S = app.S, ids = new Set(app.sel);
-    if (whole && app.figs.multi) { const fs = new Set(app.sel.map((id) => S.figOf(id))); for (const o of S.objects) if (fs.has(S.figOf(o.id))) ids.add(o.id); return ids; }
-    for (const id of app.sel) {
-      const o = S.map.get(id);
-      if (!o) continue;
-      for (const k of ['verts', 'edges', 'faces']) for (const x of o[k] || []) ids.add(x);
-      for (const x of S.objects) if (x.parent === id) ids.add(x.id);
+  const ptsOf = (S, o) => S.deps(o).filter((id) => (S.map.get(id) || {}).type === 'point');
+  /** 连着两个点的线段 */
+  const segOf = (S, a, b) => S.objects.find((x) => x.type === 'segment' && x.def.kind === 'twoPts' && (x.def.a === a && x.def.b === b || x.def.a === b && x.def.b === a));
+  /** 一个对象要画完整，还需要哪些：端点、顶点、圆心、边 */
+  function whole(S, o, ids) {
+    ids.add(o.id);
+    for (const k of ['verts', 'edges', 'faces']) for (const x of o[k] || []) ids.add(x);
+    for (const x of S.objects) if (x.parent === o.id) ids.add(x.id);
+    for (const x of ptsOf(S, o)) ids.add(x);
+    const P = o.type === 'polygon' && Array.isArray(o.def.pts) ? o.def.pts : null;
+    if (P) P.forEach((a, i) => { const e = segOf(S, a, P[(i + 1) % P.length]); if (e) ids.add(e.id); });
+    if (o.type === 'measure' || o.type === 'mark') { const q = ptsOf(S, o); for (let i = 0; i + 1 < q.length; i++) { const e = segOf(S, q[i], q[i + 1]); if (e) ids.add(e.id); } for (const x of S.deps(o)) { const d = S.map.get(x); if (d && SG.LINE_TYPES.has(d.type)) whole(S, d, ids); } }
+  }
+  /** 依附在已选内容上的标注（度量、角标、文字）一起带上 */
+  function notes(S, ids) { for (const x of S.objects) if ((x.type === 'measure' || x.type === 'mark') && !ids.has(x.id)) { const d = S.deps(x); if (d.length && d.every((i) => ids.has(i))) ids.add(x.id); } }
+  /** 全部对象按"互相有关系"分成几块（一个立体连同它的截面、辅助线是一块） */
+  function groups(S) {
+    const up = new Map(S.objects.map((o) => [o.id, o.id])), root = (i) => { while (up.get(i) !== i) { up.set(i, up.get(up.get(i))); i = up.get(i); } return i; }, g = new Map();
+    for (const o of S.objects) for (const d of S.deps(o).concat(o.parent || [])) { const q = S.map.get(d); if (q && q.type !== 'param' && o.type !== 'param' && o.type !== 'flat') up.set(root(o.id), root(d)); }
+    for (const o of S.objects) { const r = root(o.id); if (!g.has(r)) g.set(r, []); g.get(r).push(o.id); }
+    return [...g.values()];
+  }
+  const boxOf = (app, ids) => { const l = ids.filter((i) => { const o = app.S.map.get(i); return o && !o.hidden && o.type !== 'plane' && !(o.def.page); }); return l.length ? app.screenBox(l) : null; };
+  /**
+   * 要导出哪些对象。
+   * sel：选中的，连同画完整所需的端点、边，以及依附在上面的标注；
+   * fig：选中的东西所在的整个图形——和它有关系的全部；同一组里虽没有关系、但画面上叠在一起的（如立体里另画的球）也算，离得开的不算。
+   */
+  function pickSet(app, fig) {
+    const S = app.S, ids = new Set();
+    for (const id of app.sel) { const o = S.map.get(id); if (o) whole(S, o, ids); }
+    if (fig) {
+      const all = groups(S), use = new Set(all.filter((g) => g.some((i) => ids.has(i)))), figs = new Set(app.sel.map((i) => S.figOf(i)));
+      const add = (g) => { use.add(g); g.forEach((i) => ids.add(i)); };
+      [...use].forEach(add);
+      const near = all.filter((g) => !use.has(g) && g.some((i) => figs.has(S.figOf(i)))).map((g) => [g, boxOf(app, g)]).filter(([, b]) => b);
+      for (let go = true; go;) {
+        go = false;
+        const b = boxOf(app, [...ids]);
+        if (!b) break;
+        for (const q of near) { const [g, c] = q; if (use.has(g)) continue; const ox = Math.min(b[2], c[2]) - Math.max(b[0], c[0]), oy = Math.min(b[3], c[3]) - Math.max(b[1], c[1]), x = (c[0] + c[2]) / 2, y = (c[1] + c[3]) / 2; if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] || ox > 0 && oy > 0 && ox * oy >= 0.5 * Math.max(1, (c[2] - c[0]) * (c[3] - c[1]))) { add(g); go = true; } }
+      }
     }
+    notes(S, ids);
+    const b = boxOf(app, [...ids]), cam = app.cam; // 写在平面上的文字：落在图上的才算
+    if (b && fig) for (const o of S.objects) if (o.def.page) { const x = cam.cx + o.def.page[0] * cam.scale, y = cam.cy + o.def.page[1] * cam.scale; if (x >= b[0] - 12 && x <= b[2] + 12 && y >= b[1] - 12 && y <= b[3] + 12) ids.add(o.id); }
     return ids;
+  }
+  /** 只导出一部分时要带上的笔迹：挂在这些对象上的，或者写在图上的；整条笔记一起带，不会切开 */
+  function inkFor(app, ids, box) {
+    const k = app.ink, out = [];
+    if (!k || !k.strokes.length) return out;
+    for (const c of k.clusters(k.strokes, 18)) { const x = (c.b[0] + c.b[2]) / 2, y = (c.b[1] + c.b[3]) / 2; if (c.list.some((s) => s.a && ids.has(s.a.id)) || x >= box.x - 12 && x <= box.x + box.w + 12 && y >= box.y - 12 && y <= box.y + box.h + 12) out.push(...c.list); }
+    return out;
+  }
+  /** 选中的多边形如果有边没有单独的线段，补画出来（例如只选了立体的一个面） */
+  function outline(app, dl, sel) {
+    const S = app.S;
+    for (const id of sel) {
+      const o = S.map.get(id);
+      if (!o || o.type !== 'polygon' || !o.v || !o.v.pts || o.hidden) continue;
+      const P = o.def.pts, c = app.figs.camOf(id), q = o.v.pts.map((p) => c.project(p));
+      if (!Array.isArray(P) || P.length !== q.length) { dl.lines.push({ k: 'path', pts: q.concat([q[0]]), color: o.style.color || '#1a1a1a', width: 1.5, dash: null }); continue; }
+      P.forEach((a, i) => { const j = (i + 1) % P.length, e = segOf(S, a, P[j]); if (!e || e.hidden) dl.lines.push({ k: 'path', pts: [q[i], q[j]], color: '#1a1a1a', width: 1.5, dash: null }); });
+    }
+  }
+  /** 真正画出来量一遍，得到有内容的范围：线宽、字形、中文都按实际像素算，不会切掉半截 */
+  function measure(dl) {
+    const g = B.contentBox(dl), pad = 60, k = Math.min(1, 1800 / (Math.max(g.w, g.h) + 2 * pad)), W = Math.ceil((g.w + 2 * pad) * k), H = Math.ceil((g.h + 2 * pad) * k), cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const c = cv.getContext('2d', { willReadFrequently: true });
+    c.setTransform(k, 0, 0, k, (pad - g.x) * k, (pad - g.y) * k);
+    B.draw(c, Object.assign({}, dl, { over: [], hits: null }));
+    const d = new Uint32Array(c.getImageData(0, 0, W, H).data.buffer);
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) if (d[i]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
+    return x1 < 0 ? g : { x: x0 / k - pad + g.x, y: y0 / k - pad + g.y, w: (x1 - x0 + 1) / k, h: (y1 - y0 + 1) / k };
   }
   /**
    * 生成要导出的显示列表与范围。o: { range:'all'|'fig'|'sel', bw, ink, hud, board, zoom, box }
-   * zoom：临时放大缩小图形（字号不变），TikZ 排版用。
+   * zoom：临时放大缩小图形（字号不变），TikZ 排版用。rough：不逐像素量（动画里每帧都要，用估的）。
    */
   function shot(app, o) {
     const S = app.S, all = S.objects, cam = app.cam, sc = cam.scale, part = o.range && o.range !== 'all' && app.sel.length;
     let dl;
     try {
       app.figs.settle();
+      const ids = part && pickSet(app, o.range === 'fig');
       if (o.zoom) cam.scale = sc * o.zoom;
-      if (part) { const ids = pickSet(app, o.range === 'fig'); S.objects = all.filter((x) => ids.has(x.id)); }
+      if (part) S.objects = all.filter((x) => ids.has(x.id));
       dl = app.buildDL(true, {});
-      if (app.ink && o.ink && !part) app.ink.addTo(dl);
+      if (part) {
+        S.objects = all;
+        for (const l of ['bg']) dl[l] = []; // 网格、坐标轴是整张画布的，只要一部分时不带
+        outline(app, dl, app.sel);
+        if (app.ink && o.ink) { const k = app.ink; k.settle(); const old = k.strokes, l = inkFor(app, ids, B.contentBox(dl)); k.strokes = l; try { k.addTo(dl); } finally { k.strokes = old; } }
+      } else if (app.ink && o.ink) app.ink.addTo(dl);
     } finally { S.objects = all; cam.scale = sc; }
     if (o.board && app.board && app.board.use(true)) app.board.mapDL(dl);
     if (o.bw) toBW(dl);
-    let box = o.box || B.contentBox(dl);
+    let box = o.box || (o.rough ? B.contentBox(dl) : measure(dl));
     if (o.hud && SG.HUD && !part) { const keep = app.view.exportHud; app.view.exportHud = true; try { box = SG.HUD.addToExport(app, dl, box); } finally { app.view.exportHud = keep; } }
     return { dl, box: { x: box.x - MARGIN, y: box.y - MARGIN, w: box.w + 2 * MARGIN, h: box.h + 2 * MARGIN } };
   }
@@ -360,7 +432,7 @@
   const clip = (r, format) => (format === 'gif' && r.seconds > GIF_MAX ? Object.assign({}, r, { seconds: GIF_MAX, frames: r.frames.slice(0, Math.round(r.frames.length * GIF_MAX / r.seconds)) }) : r);
   /** 动画的画面来源：{ box, at(0～1) → {dl, box} }。录下来的用 o.rec，否则按选中的动作生成。图形范围先定好，画面和文字都不会跳 */
   function source(app, o) {
-    const opt = Object.assign({}, o, { hud: false, box: null });
+    const opt = Object.assign({}, o, { hud: false, box: null, rough: true });
     const lay = (get, n, hudOf) => {
       let raw = null, box = null;
       for (let i = 0; i < n; i++) { const b = B.contentBox(get(i / n)); raw = join(raw, b); }
@@ -422,7 +494,7 @@
       stage.append(bar, big);
       const grab = () => {
         const ink = app.ink, old = ink.strokes, g = ink.g;
-        try { if (g && g.kind === 'write' && g.s) ink.strokes = old.concat(g.s); const f = { dl: shot(app, { range: 'all', ink: true, board: true }).dl, lines: app.hudUI ? app.hudUI.exportLines() : [] }, k = JSON.stringify([f.dl, f.lines]); if (k !== key) { key = k; same = f; } frames.push(same); } finally { ink.strokes = old; }
+        try { if (g && g.kind === 'write' && g.s) ink.strokes = old.concat(g.s); const f = { dl: shot(app, { range: 'all', ink: true, board: true, rough: true }).dl, lines: app.hudUI ? app.hudUI.exportLines() : [] }, k = JSON.stringify([f.dl, f.lines]); if (k !== key) { key = k; same = f; } frames.push(same); } finally { ink.strokes = old; }
       };
       let n = 3;
       stopB.style.display = 'none';
@@ -469,7 +541,7 @@
       box.innerHTML = '';
       const K = o.kind, img = K !== 'html' && K !== 'anim';
       const tip = TELL[K]; if (tip) box.append(h('div', { class: 'info' }, tip));
-      if (img && app.sel.length) box.append(row('范围', seg('range', [['all', '全部'], ...(app.figs.multi ? [['fig', '选中的图形']] : []), ['sel', '只要选中的']])));
+      if (img && app.sel.length) box.append(row('范围', seg('range', [['all', '全部'], ['fig', '选中的整个图形', '选中的东西所在的那一个图形，连同它的截面、辅助线和标注'], ['sel', '只要选中的', '只有选中的对象，连同它的端点、边和标注']])));
       if (K === 'png') box.append(row('清晰度', seg('scale', [[2, '2 倍'], [3, '3 倍'], [4, '4 倍'], [6, '6 倍']])), row('背景', seg('clear', [[false, '白色'], [true, '透明']])));
       if (img) box.append(row('颜色', seg('bw', [[false, '彩色'], [true, '黑白打印']])));
       if (K === 'pdf') box.append(row('纸张', seg('paper', [['fit', '按图的大小'], ['a4', 'A4 竖放'], ['a4l', 'A4 横放']])));
@@ -556,5 +628,5 @@
     }
   }
 
-  SG.Export = { open, run, record, source, shot, paint, tikz, pdf, animate, motions, texText, videoType, DEF };
+  SG.Export = { open, run, measure, pickSet, record, source, shot, paint, tikz, pdf, animate, motions, texText, videoType, DEF };
 })(globalThis.SG = globalThis.SG || {});

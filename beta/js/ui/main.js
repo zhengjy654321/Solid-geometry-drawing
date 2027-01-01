@@ -160,7 +160,8 @@
   /** 菜单超出屏幕右边时往左挪 */
   function fitMenu(dd) {
     const m = dd.querySelector('.dd-menu');
-    m.style.marginLeft = '';
+    m.style.marginLeft = m.style.left = '';
+    if (getComputedStyle(m).position === 'fixed') { m.style.left = Math.max(8, Math.min(dd.getBoundingClientRect().left, window.innerWidth - m.offsetWidth - 8)) + 'px'; return; } // 顶栏能横着滑时，菜单按屏幕定位
     const over = dd.getBoundingClientRect().left + m.offsetWidth + 8 - window.innerWidth;
     if (over > 0) m.style.marginLeft = -over + 'px';
   }
@@ -391,5 +392,7 @@
   ui.updateStatus();
   SG.Motion.start(app);
   app.render();
+  app.undoStore = new SG.UndoStore(app);
+  app.undoStore.load(app.S.objects.length > 0 || app.ink.strokes.length > 0);
   SG.ExportHTML.receive(app).catch((e) => console.warn(e));
 })(globalThis.SG = globalThis.SG || {});
