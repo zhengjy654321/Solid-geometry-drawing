@@ -4,7 +4,7 @@
  */
 (function (SG) {
   'use strict';
-  const { UI } = SG;
+  const { UI, V } = SG;
   const { h } = UI;
 
   function actions(app) {
@@ -39,6 +39,9 @@
     const measure = (type, items, extra) => run('度量', () => () => { const m = C.exec(Object.assign({ op: 'measure', type, items }, extra || {})).main; setTimeout(() => app.emit('measureCreated', m)); return m; });
     const ask = (title, fields) => UI.form(title, fields);
     const only = (k) => n === k;
+
+    /** 能由选中的图形长成的立体：拉伸、收成锥、台 */
+    const grow = (base) => { for (const g of generate(app, base)) add(g.label, g.fn); };
 
     // ------------------------------------------------ 只选了点
     if (pts.length === n) {
@@ -89,6 +92,7 @@
         add('二面角 ' + pts.map((o) => o.name).join('-').replace(/^(\w+)-(\w+)-(\w+)-/, '$1-$2$3-'), measure('dihedral', P));
         add('过四点的球', run('外接球', exec({ op: 'circumsphere', points: P })));
       }
+      if (n >= 3 && SG.G.planePoly(pts.map((o) => o.v)) && pts.every((o) => Math.abs(SG.G.distPointPlane(o.v, SG.G.planePoly(pts.map((q) => q.v)))) < 1e-7)) grow(P); // 共面的几个点也能当底面
       if (n >= 4) {
         add('多边形面', run('多边形', exec({ op: 'polygon', points: P })));
         add('生成多面体（自动虚实）', run('多面体', exec({ op: 'hull', points: P })));
@@ -140,15 +144,17 @@
     }
     if (planeLike.length === 2 && n === 2) add('二面角', measure('dihedral', ids(planeLike)));
 
+    if (only(1) && solidsSel.length === 1 && sel[0].dim === 2 && (sel[0].faces || []).length) {
+      grow(sel[0].faces[0]);
+      add('面积', measure('area', [sel[0].faces[0]]));
+      add('设为工作面', () => { app.setWork({ kind: 'ref', ref: sel[0].faces[0] }); UI.toast('工作面：' + app.workPlaneLabel(), 'ok'); });
+    }
+
     // ------------------------------------------------ 多边形
     if (only(1) && polys.length === 1) {
       const p = polys[0];
-      const isFace = !!solidOf(p);
-      if (!isFace) {
-        add('拉伸成柱…', run('棱柱', async () => { const r = await ask('拉伸成直棱柱', [{ key: 'h', label: '高', type: 'number', value: 2 }]); return r && exec({ op: 'extrude', base: p.id, mode: 'prism', height: r.h }); }));
-        add('收成锥…', run('棱锥', async () => { const r = await ask('生成棱锥（顶点在底面中心正上方）', [{ key: 'h', label: '高', type: 'number', value: 2 }]); return r && exec({ op: 'extrude', base: p.id, mode: 'pyramid', height: r.h }); }));
-        add('生成棱台…', run('棱台', async () => { const r = await ask('生成棱台', [{ key: 'h', label: '高', type: 'number', value: 2 }, { key: 'k', label: '上底缩放比', type: 'number', value: 0.5 }]); return r && exec({ op: 'extrude', base: p.id, mode: 'frustum', height: r.h, k: r.k }); }));
-      }
+      const host = solidOf(p), isFace = !!host && host.dim !== 2; // 从"平面图形"菜单建的也算平面图形，可以拉伸
+      grow(p.id); // 立体的面也可以：朝外长出去
       add('面积', measure('area', [p.id]));
       add('设为工作面', () => { app.setWork({ kind: 'ref', ref: p.id }); UI.toast('工作面：' + app.workPlaneLabel(), 'ok'); });
       add('设为视角基准面', () => { app.setViewBase(p.id); UI.toast('视角基准面：' + app.viewBaseLabel() + '（右下角"视角"中可放平 / 正对 / 恢复）', 'ok', 4000); });
@@ -195,6 +201,7 @@
       add('球面与表面的交线', run('交线', exec({ op: 'sphereSolidIntersect', sphere: sph[0].id, solid: solids[0].id })));
     }
     if (only(1) && circles.length === 1) {
+      grow(circles[0].id);
       add(circles[0].v && circles[0].v.clip ? '交线长' : '周长', measure('circle', [circles[0].id], { what: 'len' }));
       add('半径', measure('circle', [circles[0].id], { what: 'r' }));
       add('面积', measure('circle', [circles[0].id], { what: 'area' }));
@@ -241,6 +248,44 @@
     return A;
   }
 
+  /**
+   * 由平面图形生成立体。base：多边形 / 平面图形 / 圆的 id，或几个共面的点。
+   * 返回 [{ label, fn }]；不能当底面时返回空。快捷操作、属性面板共用。
+   */
+  function generate(app, base) {
+    const S = app.S, C = app.C, o = Array.isArray(base) ? null : S.map.get(base);
+    if (o && o.type === 'solid') return o.dim === 2 && (o.faces || []).length ? generate(app, o.faces[0]) : [];
+    const H = { key: 'h', label: '高', type: 'number', value: 2 }, K = { key: 'k', label: '上底缩放比', type: 'number', value: 0.5 };
+    const act = (label, title, fields, make) => ({ label, fn: async () => {
+      const r = await UI.form(title, fields);
+      if (!r) return;
+      const id = app.change(title, () => C.exec(make(r)).main);
+      if (id && id !== true) app.select(id);
+    } });
+    if (o && o.type === 'circle') {
+      if (!o.v || o.v.clip) return [];
+      const frame = () => { const v = o.v, n = v.n[2] < -1e-9 ? V.neg(v.n) : v.n, u = V.norm(v.u); return { o: v.c.slice(), u, v: V.cross(n, u), n: n.slice() }; }, r = () => o.v.r;
+      return [act('拉伸成圆柱…', '圆柱', [H], (x) => ({ op: 'solid', shape: 'cylinder', params: { r: r(), h: x.h }, frame: frame() })),
+        act('收成圆锥…', '圆锥', [H], (x) => ({ op: 'solid', shape: 'cone', params: { r: r(), h: x.h }, frame: frame() })),
+        act('生成圆台…', '圆台', [H, K], (x) => ({ op: 'solid', shape: 'coneFrustum', params: { r1: r(), r2: r() * x.k, h: x.h }, frame: frame() }))];
+    }
+    if (o && !(o.type === 'polygon' && o.def.pts && o.v)) return [];
+    const ex = (x) => Object.assign({ op: 'extrude', base, height: x.h }, o ? { sign: outSign(app, o) } : {});
+    return [act('拉伸成柱…', '拉伸成直棱柱', [H], (x) => Object.assign(ex(x), { mode: 'prism' })),
+      act('收成锥…', '生成棱锥（顶点在底面中心正上方）', [H], (x) => Object.assign(ex(x), { mode: 'pyramid' })),
+      act('生成棱台…', '生成棱台', [H, K], (x) => Object.assign(ex(x), { mode: 'frustum', k: x.k }))];
+  }
+  /** 往哪边长：立体的面朝外；单独的图形朝上，竖着的朝向看的人 */
+  function outSign(app, o) {
+    const S = app.S, n = o.v.plane.n, host = o.parent && S.map.get(o.parent);
+    if (host && host.type === 'solid' && host.dim !== 2 && (host.verts || []).length) {
+      const ps = host.verts.map((i) => S.map.get(i)).filter((p) => p && p.v).map((p) => p.v), d = V.dot(V.sub(V.centroid(o.v.pts), V.centroid(ps)), n);
+      if (Math.abs(d) > 1e-9) return d > 0 ? 1 : -1;
+    }
+    if (Math.abs(n[2]) > 1e-6) return n[2] > 0 ? 1 : -1;
+    return V.dot(n, app.cam.F) >= 0 ? 1 : -1;
+  }
+
   function render(app) {
     const bar = document.getElementById('quickbar');
     const busy = app.ui && (!['select', 'lassoSel'].includes(app.ui.toolId) || app.ui.picked.length || app.ui.partial.length || app.ui.drag);
@@ -252,5 +297,5 @@
     for (const a of acts) bar.appendChild(h('button', { class: a.cls || '', onclick: () => a.fn() }, a.label));
   }
 
-  SG.Quick = { actions, render };
+  SG.Quick = { actions, render, generate, outSign };
 })(globalThis.SG = globalThis.SG || {});

@@ -89,6 +89,7 @@ const shots = process.argv[2];
   await ev(() => { SG.ToolPrefs.set(SG.app, SG.ToolPrefs.groups().flatMap((g) => g.ids), false); });
   await page.click('#topbar button[data-act="settings"]'); assert.ok(await page.isVisible('.tp-det')); await page.keyboard.press('Escape');
 
+  const okAsk = async () => { if (await ev(() => !!(SG.Tools.byId[SG.app.ui.toolId] || {}).ask && SG.app.ui.asking)) { await page.click('#modal .foot .primary'); await wait(); } };
   step('每个工具都走一遍：每一步都能选、能退回，走完有结果');
   const P1 = { point: ['P("A")', 'P("B")', 'P("C")', 'P("D1")'], line: ['V.lerp(P("A"),P("B"),0.4)', 'V.lerp(P("B"),P("B1"),0.4)'], lcs: ['V.lerp(P("A"),P("B"),0.4)', 'V.lerp(P("B"),P("B1"),0.4)'], pl: ['V.lerp(P("C"),P("C1"),0.6)'], plane: ['V.lerp(V.mid(P("A"),P("B1")),P("B1"),0.2)', 'V.lerp(V.mid(P("A1"),P("C1")),P("C1"),0.2)'], polygon: ['V.lerp(V.mid(P("A1"),P("C1")),P("C1"),0.2)'], solid: ['V.lerp(V.mid(P("A"),P("B1")),P("B1"),0.2)'], loop: ['V.lerp(V.mid(P("A1"),P("C1")),P("C1"),0.2)'], cuttable: ['V.lerp(V.mid(P("A1"),P("C1")),P("C1"),0.2)'], curve: ['[4,1.4,0]'] };
   const ids = await ev(() => SG.ToolPrefs.groups().flatMap((g) => g.ids).filter((id) => { const t = SG.Tools.byId[id]; return id !== 'lassoSel' && !t.click && !t.variadic; }));
@@ -125,7 +126,7 @@ const shots = process.argv[2];
         await go(); use[need[i]] = (use[need[i]] || 0) + 1;
         if ((await st()).picked.length !== i + 1) { bad.push(id + ' 退回后不能重选'); break; }
       } else {
-        await wait(40); q = await st();
+        await okAsk(); await wait(40); q = await st();
         const done = id === 'setViewBase' ? await ev(() => !!SG.app.cam.base) : await ev((u0) => SG.app.undoStack.length > u0, u0);
         if (q.steps !== 0 || q.tool !== id || !done) bad.push(id + ' 没有完成 ' + JSON.stringify(q) + ' ' + (await page.textContent('#toast')));
       }

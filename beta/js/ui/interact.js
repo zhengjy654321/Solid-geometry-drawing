@@ -497,7 +497,7 @@
       if (st.picked.length + st.partial.length === 0) this.app.figs.touch(this.picked.concat(this.partial).flat()[0]);
       if (!t.variadic && this.picked.length >= t.inputs.length) this.runTool();
       else this.showPicks();
-      if (opts && opts.length > 1) this.pickLayer(st, x, y, ev, opts, idx);
+      if (opts && opts.length > 1 && !this.asking) this.pickLayer(st, x, y, ev, opts, idx);
       if (this.ran) this.afterUse();
     }
     showPicks() {
@@ -596,8 +596,9 @@
       if (S.figs.some((f) => f.flat)) for (const o of S.objects) if (!old.has(o.id)) { const fs = [...new Set(S.deps(o).map(F).filter(Boolean))]; if (fs.length > 1 && fs.some((f) => f.flat)) throw new Error('截面图是单独的平面图，不能和立体图形连在一起'); }
       return res;
     }
-    runTool() {
+    runTool(asked) {
       const t = this.tool;
+      if (t.ask && !asked) { this.askThen(t); return; }
       const args = this.picked.slice();
       const extra = { pos: this.pickPos.slice() };
       const o = this.opts[this.toolId] || {};
@@ -616,6 +617,19 @@
       if (t.after) t.after(this.app, args, o, res);
       this.ran = true;
       this.updateStatus();
+    }
+    /** 半径、高这类数：选好位置后弹窗来填，和"立体"菜单里新建时一样；取消就退回上一步 */
+    async askThen(t) {
+      const L = this.toolId, o = this.opts[L] || (this.opts[L] = {});
+      this.ran = false; this.asking = true;
+      this.showPicks();
+      const r = await UI.form(t.label, (t.options || []).filter((f) => f.type === 'number').map((f) => ({ key: f.key, label: f.label, type: 'number', value: o[f.key] != null ? o[f.key] : f.def, step: f.step })), '完成');
+      this.asking = false;
+      if (this.toolId !== L || this.picked.length < t.inputs.length) return;
+      if (!r) { if (this.steps.length) this.stepBack(); else this.reset(); this.updateStatus(); return; }
+      Object.assign(o, r);
+      this.runTool(true);
+      if (this.ran) this.afterUse();
     }
     finishVariadic() {
       const t = this.tool;

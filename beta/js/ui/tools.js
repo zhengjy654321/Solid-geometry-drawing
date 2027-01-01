@@ -216,23 +216,17 @@
   });
 
   // ============================================================ 由底面生成立体
-  tool({ id: 'extrudePrism', label: '拉伸成柱（直棱柱）', desc: '选择底面多边形，沿法向拉伸成直棱柱', inputs: [{ type: 'polygon', label: '选择底面' }], options: [{ key: 'h', label: '高', type: 'number', def: 2, step: 0.5 }], run: (app, a, o) => app.C.exec({ op: 'extrude', base: a[0], mode: 'prism', height: o.h, sign: signFor(app, a[0]) }).main });
+  tool({ id: 'extrudePrism', ask: true, label: '拉伸成柱（直棱柱）', desc: '选择底面多边形，沿法向拉伸成直棱柱', inputs: [{ type: 'polygon', label: '选择底面' }], options: [{ key: 'h', label: '高', type: 'number', def: 2, step: 0.5 }], run: (app, a, o) => app.C.exec({ op: 'extrude', base: a[0], mode: 'prism', height: o.h, sign: signFor(app, a[0]) }).main });
   tool({ id: 'extrudeOblique', label: '斜棱柱（指定 A₁）', desc: '选择底面，再选择第一个顶点对应的上底顶点', inputs: [{ type: 'polygon', label: '选择底面' }, P('选择 / 新建上底第一个顶点')], run: (app, a) => app.C.exec({ op: 'extrude', base: a[0], mode: 'prism', top: a[1] }).main });
-  tool({ id: 'extrudePyramid', label: '收成锥（顶点在中心上方）', desc: '选择底面，生成顶点在底面中心正上方的棱锥', inputs: [{ type: 'polygon', label: '选择底面' }], options: [{ key: 'h', label: '高', type: 'number', def: 2, step: 0.5 }], run: (app, a, o) => app.C.exec({ op: 'extrude', base: a[0], mode: 'pyramid', height: o.h, sign: signFor(app, a[0]) }).main });
+  tool({ id: 'extrudePyramid', ask: true, label: '收成锥（顶点在中心上方）', desc: '选择底面，生成顶点在底面中心正上方的棱锥', inputs: [{ type: 'polygon', label: '选择底面' }], options: [{ key: 'h', label: '高', type: 'number', def: 2, step: 0.5 }], run: (app, a, o) => app.C.exec({ op: 'extrude', base: a[0], mode: 'pyramid', height: o.h, sign: signFor(app, a[0]) }).main });
   tool({ id: 'pyramidApex', label: '收成锥（选择顶点）', desc: '选择底面，再选择（或新建）锥顶', inputs: [{ type: 'polygon', label: '选择底面' }, P('选择锥顶')], run: (app, a) => app.C.exec({ op: 'extrude', base: a[0], mode: 'pyramid', apex: a[1] }).main });
-  tool({ id: 'extrudeFrustum', label: '生成棱台', desc: '选择底面，生成上底为底面缩小 k 倍的棱台', inputs: [{ type: 'polygon', label: '选择下底面' }], options: [{ key: 'h', label: '高', type: 'number', def: 2, step: 0.5 }, { key: 'k', label: '上底比例', type: 'number', def: 0.5, step: 0.1 }], run: (app, a, o) => app.C.exec({ op: 'extrude', base: a[0], mode: 'frustum', height: o.h, k: o.k, sign: signFor(app, a[0]) }).main });
+  tool({ id: 'extrudeFrustum', ask: true, label: '生成棱台', desc: '选择底面，生成上底为底面缩小 k 倍的棱台', inputs: [{ type: 'polygon', label: '选择下底面' }], options: [{ key: 'h', label: '高', type: 'number', def: 2, step: 0.5 }, { key: 'k', label: '上底比例', type: 'number', def: 0.5, step: 0.1 }], run: (app, a, o) => app.C.exec({ op: 'extrude', base: a[0], mode: 'frustum', height: o.h, k: o.k, sign: signFor(app, a[0]) }).main });
   tool({ id: 'hull', label: '由点生成多面体', desc: '选择若干点（按 Enter 完成），自动生成凸多面体，被遮挡的棱自动变虚线', variadic: 'set', inputs: [Pe('选择顶点')] });
 
-  function signFor(app, polyId) {
-    const o = app.S.map.get(polyId);
-    if (!o || !o.v) return 1;
-    const n = o.v.plane.n;
-    if (Math.abs(n[2]) > 1e-6) return n[2] > 0 ? 1 : -1;
-    return V.dot(n, app.cam.F) >= 0 ? 1 : -1;
-  }
+  function signFor(app, polyId) { const o = app.S.map.get(polyId); return o && o.v && o.type === 'polygon' ? SG.Quick.outSign(app, o) : 1; }
 
   // ============================================================ 球与圆
-  tool({ id: 'sphereCR', label: '球（球心 + 半径）', inputs: [P('选择 / 新建球心')], options: [{ key: 'r', label: '半径', type: 'number', def: 1.5, step: 0.5 }], run: (app, a, o) => app.C.exec({ op: 'sphere', center: a[0], radius: o.r }).main });
+  tool({ id: 'sphereCR', ask: true, label: '球（指定球心）', desc: '以图里的某个点为球心（点空白处会新建一个点），再填半径', inputs: [P('选择 / 新建球心')], options: [{ key: 'r', label: '半径', type: 'number', def: 1.5, step: 0.5 }], run: (app, a, o) => app.C.exec({ op: 'sphere', center: a[0], radius: o.r }).main });
   tool({ id: 'sphereCP', label: '球（球心 + 球面上一点）', inputs: [P('球心'), P('球面上一点')], run: (app, a) => app.C.exec({ op: 'sphere', center: a[0], through: a[1] }).main });
   tool({ id: 'circumSphere', label: '外接球', desc: '选择一个立体，一键作出它的外接球', inputs: [{ type: 'solid', label: '选择立体' }], run: (app, a) => app.C.exec({ op: 'circumsphere', solid: a[0] }).main });
   tool({ id: 'inSphere', label: '内切球', desc: '与各面都相切的球（不存在时给出最大内含球并提示）', inputs: [{ type: 'solid', label: '选择立体' }], run: (app, a) => app.C.exec({ op: 'insphere', solid: a[0] }).main });
@@ -241,7 +235,7 @@
   tool({ id: 'sphereSection', label: '球的截面圆', desc: '选择球和一个平面（或三个点），一键画出截面圆', inputs: [{ type: 'sphere', label: '选择球' }, PL('选择截面')], options: [{ key: 'center', label: '标出圆心', type: 'check', def: true }], run: (app, a, o) => app.C.exec({ op: 'sphereSection', sphere: a[0], plane: a[1], withCenter: o.center }).main });
   tool({ id: 'sphereSolid', label: '球面与多面体表面的交线', desc: '求球面与多面体各个面的交线（圆弧），并给出交线总长', inputs: [{ type: 'sphere', label: '选择球' }, { type: 'solid', label: '选择多面体' }], run: (app, a) => app.C.exec({ op: 'sphereSolidIntersect', sphere: a[0], solid: a[1] }).main });
   tool({
-    id: 'circleCR', label: '圆（圆心 + 半径）', desc: '在当前工作面内作圆', inputs: [P('选择 / 新建圆心')], options: [{ key: 'r', label: '半径', type: 'number', def: 1.5, step: 0.5 }],
+    id: 'circleCR', ask: true, label: '圆（指定圆心）', desc: '以图里的某个点为圆心，在当前工作面内作圆，再填半径', inputs: [P('选择 / 新建圆心')], options: [{ key: 'r', label: '半径', type: 'number', def: 1.5, step: 0.5 }],
     run: (app, a, o) => { const wp = app.workPlane(); return app.C.exec({ op: 'circle', center: a[0], radius: o.r, normal: wp.n, plane: app.work.kind === 'ref' ? app.work.ref : null }).main; },
   });
   tool({ id: 'circle3', label: '圆（过三点）', inputs: [P('第 1 点'), P('第 2 点'), P('第 3 点')], run: (app, a) => app.C.exec({ op: 'circle', points: a }).main });
@@ -307,7 +301,7 @@
     tool({ id: 'tpl_' + k, label: t.label, desc: t.desc || '', action: true, activate: (app) => openTemplate(app, k) });
   }
   tool({
-    id: 'tpl_sphere', label: '球', action: true,
+    id: 'tpl_sphere', label: '球', desc: '填半径，直接新建', action: true,
     async activate(app) {
       const r = await UI.form('球', [{ key: 'r', label: '半径', type: 'number', value: 2 }, { key: 'mode', label: '显示方式', type: 'select', value: 'shaded', options: [{ value: 'shaded', label: '立体（明暗）' }, { value: 'outline', label: '轮廓 + 赤道' }, { value: 'wire', label: '经纬线' }] }]);
       if (!r) return;
@@ -322,7 +316,7 @@
     },
   });
   tool({
-    id: 'tpl_circle', label: '圆', action: true,
+    id: 'tpl_circle', label: '圆', desc: '填半径，直接新建', action: true,
     async activate(app) {
       const r = await UI.form('圆（在当前工作面内）', [{ key: 'r', label: '半径', type: 'number', value: 1.5 }]);
       if (!r) return;
@@ -583,8 +577,8 @@
     { id: 'line', label: '线', tools: ['segment', 'polyline', 'lineInf', 'ray', 'footLine', 'footPlane', 'parallel', 'extend'] },
     { id: 'plane', label: '面', tools: ['polygon', 'plane3', 'planeAxis', 'planePerpLine', 'planeParallel', 'planeLinePerp', 'planeLineAngle', 'setWork', 'setViewBase'] },
     { id: 'shape2d', label: '平面图形', tools: TPL2.map((k) => 'tpl_' + k).concat(['tpl_circle']) },
-    { id: 'solid', label: '立体', tools: TPL3.map((k) => 'tpl_' + k).concat(['tpl_sphere']), sub: { title: '由底面生成（先用"多边形"画底面）', tools: ['extrudePrism', 'extrudeOblique', 'extrudePyramid', 'pyramidApex', 'extrudeFrustum', 'hull'] } },
-    { id: 'sphere', label: '球与圆', tools: ['circumSphere', 'inSphere', 'midSphere', 'circum4', 'sphereSection', 'sphereSolid', 'sphereCR', 'sphereCP', 'circleCR', 'circle3'], sub: { title: '曲线与曲面', tools: ['arcT', 'curveF', 'curvePt', 'surfF', 'ruledCone', 'ruledCyl'] } },
+    { id: 'solid', label: '立体', tools: TPL3.map((k) => 'tpl_' + k).concat(['tpl_sphere']), sub: { title: '由底面生成（平面图形、多边形都能当底面）', tools: ['extrudePrism', 'extrudeOblique', 'extrudePyramid', 'pyramidApex', 'extrudeFrustum', 'hull'] } },
+    { id: 'sphere', label: '球与圆', tools: ['tpl_sphere', 'tpl_circle', 'circumSphere', 'inSphere', 'midSphere', 'circum4', 'sphereSection', 'sphereSolid', 'sphereCR', 'sphereCP', 'circleCR', 'circle3'], sub: { title: '曲线与曲面', tools: ['arcT', 'curveF', 'curvePt', 'surfF', 'ruledCone', 'ruledCyl'] } },
     { id: 'section', label: '截面折叠', tools: ['section', 'takeFlat', 'cutKeep', 'revolveT', 'fold', 'rotatePoint'] },
     { id: 'measure', label: '度量', tools: measureTools },
     { id: 'mark', label: '标注轨迹', tools: ['rightAngle', 'angleMark', 'trace'] },

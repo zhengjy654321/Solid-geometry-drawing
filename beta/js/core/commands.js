@@ -143,6 +143,7 @@
       const [a, b] = c.line ? this.lineEnds(c.line) : [this.point(c.a), this.point(c.b)];
       let t = c.t;
       if (t == null && c.ratio) t = parseRatio(c.ratio);
+      if (typeof t === 'string') t = parseRatio(t);
       if (t == null) t = 0.5;
       return this.addPoint({ kind: 'onLine', a, b, t: +t, mode: c.mode === 'line' ? 'line' : 'seg' }, Object.assign({}, c, { locked: c.locked != null ? !!c.locked : true }));
     }
@@ -783,7 +784,7 @@
     if (typeof s === 'number') return s;
     const m = String(s).match(/^\s*(-?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/);
     if (m) return +m[1] / +m[2];
-    const m2 = String(s).match(/^\s*(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)\s*$/);
+    const m2 = String(s).match(/^\s*(\d+(?:\.\d+)?)\s*[:：]\s*(\d+(?:\.\d+)?)\s*$/);
     if (m2) return +m2[1] / (+m2[1] + +m2[2]);
     return parseFloat(s);
   }

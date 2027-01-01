@@ -347,6 +347,8 @@
         break;
       }
     }
+    const gen = ['polygon', 'circle', 'solid'].includes(o.type) && SG.Quick.generate ? SG.Quick.generate(app, o.id) : [];
+    if (gen.length) pane.appendChild(sec('由它生成立体', h('div', { class: 'btnrow' }, gen.map((g) => h('button', { onclick: g.fn }, g.label)))));
     pane.appendChild(sec('显示', h('div', null, styleSec)));
     pane.appendChild(h('div', { class: 'btnrow' }, h('button', { class: 'danger', onclick: () => S_('删除', () => S.remove(o.id)) }, '删除')));
   }

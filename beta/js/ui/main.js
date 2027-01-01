@@ -110,6 +110,7 @@
       toolopts.appendChild(h('span', { class: 'tname' }, t.label));
       const o = ui.opts[ui.toolId] || {};
       for (const op of t.options || []) {
+        if (t.ask && op.type === 'number') continue; // 选好后会弹窗来填
         let inp;
         if (op.type === 'check') inp = h('input', { type: 'checkbox', checked: !!o[op.key], onchange: (e) => { o[op.key] = e.target.checked; } });
         else if (op.type === 'select') inp = h('select', { onchange: (e) => { const v = op.options.find((x) => String(x.value) === e.target.value); o[op.key] = v ? v.value : e.target.value; } }, op.options.map((x) => h('option', { value: x.value, selected: String(x.value) === String(o[op.key]) }, x.label)));
@@ -321,7 +322,7 @@
       <h4>画图的一般顺序</h4>
       <ol>
         <li>先画底面：用"平面图形"模板，或"面 → 多边形"在底面（工作面）上依次点出顶点（自动吸附网格）。</li>
-        <li>再变成立体："立体 → 拉伸成柱 / 收成锥 / 生成棱台"，或用"点 → 垂直拉起点"作出锥顶再"收成锥（选择顶点）"。</li>
+        <li>再变成立体：单击选中平面图形、多边形或圆，下面的快捷操作里就有"拉伸成柱 / 收成锥 / 生成棱台"；也可以用"立体"菜单下半部分的同名工具，或用"点 → 垂直拉起点"作出锥顶再"收成锥（选择顶点）"。</li>
         <li>要在别的面上画图时，先切换<b>工作面</b>（工具选项条右侧，或"面 → 设为工作面"），新建的点都会落在工作面上；也可以直接在立体的面上单击建点。</li>
         <li>常用立体（正方体、棱柱、棱锥、棱台、鳖臑、堑堵、圆柱、圆锥……）可以一键生成，参数可随时修改。</li>
       </ol>

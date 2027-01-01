@@ -24,7 +24,7 @@
   /** 把用户 / AI 写的算式转成内部写法；ids 为用到的参数 */
   function parse(S, text, fig) {
     const ids = [];
-    const src = String(text).replace(/π/g, 'pi').replace(/√/g, 'sqrt').replace(/°/g, '').replace(/((?:arc)?(?:sin|cos|tan)|cot|sqrt)(?=[α-ωΑ-Ω])/g, '$1 ').replace(/(\d)(?=[A-Za-zα-ωΑ-Ω])/g, '$1*').replace(/(\d)\*e([+-]?\d)/g, '$1e$2')
+    const src = String(text).replace(/π/g, 'pi').replace(/√\s*(\d+(?:\.\d+)?|[A-Za-zα-ωΑ-Ω][A-Za-z0-9α-ωΑ-Ω_]*)/g, 'sqrt($1)').replace(/√/g, 'sqrt').replace(/°/g, '').replace(/((?:arc)?(?:sin|cos|tan)|cot|sqrt)(?=[α-ωΑ-Ω])/g, '$1 ').replace(/(\d)(?=[A-Za-zα-ωΑ-Ω])/g, '$1*').replace(/(\d)\*e([+-]?\d)/g, '$1e$2')
       .replace(ID, (t, i, s) => {
         const p = find(S, t, fig);
         if (p && !(/^\s*\(/.test(s.slice(i + t.length)) && (TRIG[t] || KNOWN.has(t)))) { if (!ids.includes(p.id)) ids.push(p.id); return 'v_' + p.id; }
@@ -124,6 +124,8 @@
   const FIELD = new Set(['radius', 'r', 'r1', 'r2', 'a2', 'h', 'height', 'dist', 'distance', 'len', 'length', 'angle', 'ang', 'th', 'ph', 't', 'k', 'offset', 'x', 'y', 'z']);
   const LISTS = new Set(['coord', 'origin', 'vector', 'normal', 'pos']);
   const SKIP = new Set(['param', 'curve', 'surface', 'ruled', 'measure', 'text', 'style', 'rename', 'delete', 'labels', 'setParam', 'moveTo', 'takeSection']);
+  /** 图形的选项（顶点位置 center / v3、梯形类型 iso……）是代号，不是算式 */
+  const CHOICE = new Set(Object.values(SG.Solids.T).flatMap((t) => t.params.filter((p) => p.options).map((p) => p.key)));
   /** 指令中的数值可以写成含参数的算式。做法：先代入一个带记号的数去画，再到新对象里找这个数落在哪儿，记下算式 */
   C.exec = function (cmd) {
     const S = this.S, op = cmd.op || cmd.cmd || cmd.type;
@@ -134,7 +136,7 @@
     if (SKIP.has(op) || !op) return exec.call(this, cmd);
     const marks = [], out = Object.assign({}, cmd);
     const conv = (v, name) => {
-      if (typeof v !== 'string' || !v.trim() || !isNaN(+v)) return v;
+      if (typeof v !== 'string' || !v.trim() || !isNaN(+v) || /[:：]/.test(v)) return v; // 2:1 是比例，由指令自己换算
       const r = parse(S, v);
       const val = SG.Shapes.compile(r.src)(Object.fromEntries(r.ids.map((id) => ['v_' + id, S.map.get(id).v.value])));
       if (!isFinite(val)) err('算式 ' + v + ' 算不出来');
@@ -147,7 +149,7 @@
     for (const [k, v] of Object.entries(cmd)) {
       if (FIELD.has(k) || (size && size.has(k))) out[k] = conv(v, k);
       else if (LISTS.has(k) && Array.isArray(v) && v.length === 3) out[k] = v.map((x) => conv(x, k));
-      else if (k === 'params' && v && typeof v === 'object' && !Array.isArray(v)) out[k] = Object.fromEntries(Object.entries(v).map(([a, b]) => [a, conv(b, a)]));
+      else if (k === 'params' && v && typeof v === 'object' && !Array.isArray(v)) out[k] = Object.fromEntries(Object.entries(v).map(([a, b]) => [a, CHOICE.has(a) ? b : conv(b, a)]));
     }
     if (!marks.length) return exec.call(this, out);
     const r = exec.call(this, out), hit = new Set();
