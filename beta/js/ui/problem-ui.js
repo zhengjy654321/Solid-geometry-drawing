@@ -19,8 +19,8 @@
       app.saveSettings();
     }
     const d = (ai.problem && ai.problem[step]) || {};
-    const M = SG.ModelUI, K = SG.Keys, ds = !K.has(ai) || K.list(ai).some((k) => k.provider === 'deepseek');
-    const f = K.pick(ai, d.model || (ds ? (step === 'rec' ? 'deepseek-flash' : 'deepseek-v4-pro') : step === 'rec' ? ai.modelFast : ai.modelThink));
+    const M = SG.ModelUI, K = SG.Keys, ds = !K.has(ai) || K.list(ai).some((k) => k.provider === 'deepseek'), qw = !ds && K.list(ai).some((k) => k.provider === 'deepseekqw');
+    const f = K.pick(ai, d.model || (ds ? (step === 'rec' ? 'deepseek-flash' : 'deepseek-v4-pro') : qw ? (step === 'rec' ? 'deepseek-v4.1-flash' : 'deepseek-v4-pro-0813') : step === 'rec' ? ai.modelFast : ai.modelThink));
     return {
       model: f ? f.ref : '',
       think: !!(f && M.caps(f.provider).always) || (d.think != null ? d.think : step !== 'rec'),

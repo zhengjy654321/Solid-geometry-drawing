@@ -16,7 +16,7 @@
     try { const j = JSON.parse(body); msg = (j.error && (j.error.message || j.error)) || j.message || ''; } catch (e) { msg = body.slice(0, 300); }
     const hint = { 400: '请求格式错误（可能是模型名称不正确）', 401: 'API Key 无效或未填写', 402: '账户余额不足', 403: '没有权限', 404: '接口地址或模型不存在', 422: '参数错误', 429: '请求太频繁或额度用尽，请稍后再试', 500: '服务器错误', 503: '服务器繁忙，请稍后再试' }[status] || '';
     const more = provider === 'minimax' && status === 401 ? '。MiniMax 国内站和国际站的 Key 不通用，请在设置里确认选对了站点'
-      : provider === 'minimaxqw' && [401, 403, 404].includes(status) ? '。请确认用的是千问AI平台北京地域的 Key，并且已在模型市场开通 MiniMax-M4' : '';
+      : /qw$/.test(provider) && [401, 403, 404].includes(status) ? '。请确认用的是千问AI平台北京地域的 Key，并且已在模型市场开通 ' + (provider === 'minimaxqw' ? 'MiniMax-M4' : '这个 DeepSeek 模型') : '';
     return 'HTTP ' + status + (hint ? '：' + hint : '') + (msg ? '（' + msg + '）' : '') + more;
   }
 
@@ -26,6 +26,7 @@
    * opts: { baseUrl, apiKey, model, messages, provider, think, effort, signal, onDelta({content, reasoning}) }
    * DeepSeek：思考模式默认开启，用 "thinking": {"type": "enabled"/"disabled"} 开关，
    * "reasoning_effort": low/high/max 控制思考强度（见 https://api-docs.deepseek.com/zh-cn/guides/thinking_mode）。
+   * 千问AI平台上的 DeepSeek：开关是 enable_thinking，强度档位与官网相同（见 https://platform.qianwenai.com/docs/developer-guides/third-party-models/deepseek.md）。
    * MiniMax M4：思考不能关闭，reasoning_effort 为 low/medium/high/xhigh/max；图片用 detail: high 看得更清（千问AI平台没有这个参数）。
    * 返回 { content, reasoning }
    */
@@ -34,6 +35,10 @@
     if (opts.provider === 'deepseek') {
       body.thinking = { type: opts.think ? 'enabled' : 'disabled' };
       if (opts.think) body.reasoning_effort = SG.ModelUI.effortFor('deepseek', opts.effort);
+    }
+    else if (opts.provider === 'deepseekqw') {
+      body.enable_thinking = !!opts.think;
+      if (opts.think) body.reasoning_effort = SG.ModelUI.effortFor('deepseekqw', opts.effort);
     }
     else if (opts.provider === 'minimax' || opts.provider === 'minimaxqw') {
       body.reasoning_effort = SG.ModelUI.effortFor(opts.provider, opts.effort);

@@ -29,6 +29,7 @@
     // MiniMax：思考始终开启；官网分国内站、国际站，Key 不通用。千问AI平台的模型名带 MiniMax/ 前缀，没有极速版
     minimax: { label: 'MiniMax（官网）', baseUrl: 'https://api.minimax.cn/v1', modelThink: 'MiniMax-M4', modelFast: 'MiniMax-M4', sites: [['https://api.minimax.cn/v1', '国内站（minimaxi.com）'], ['https://api.minimax.io/v1', '国际站（minimax.io）']] },
     minimaxqw: { label: 'MiniMax（千问AI平台）', baseUrl: 'https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1', modelThink: 'MiniMax/MiniMax-M4', modelFast: 'MiniMax/MiniMax-M4' },
+    deepseekqw: { label: 'DeepSeek（千问AI平台）', baseUrl: 'https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1', modelThink: 'deepseek-v4.1-flash', modelFast: 'deepseek-v4.1-flash' },
     openai: { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', modelThink: 'gpt-5', modelFast: 'gpt-4.1' },
     custom: { label: '其他（OpenAI 兼容接口）', baseUrl: '', modelThink: '', modelFast: '' },
   };

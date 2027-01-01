@@ -19,6 +19,8 @@
   const CAPS = {
     deepseek: { list: DS, see: ['deepseek-flash'], efforts: E3 },
     minimax: { list: [['MiniMax-M4', 'M4（支持看图）'], ['MiniMax-M4-Highspeed', 'M4 极速（价格 2 倍）']], fixed: true, always: true, efforts: E5 },
+    // 千问平台上不带日期的 deepseek-v4-pro 是旧计价，所以用带日期的，和 DeepSeek 官网现用的是同一版
+    deepseekqw: { list: [['deepseek-v4.1-flash', 'Flash（快、便宜，支持看图）'], ['deepseek-v4-pro-0813', 'Pro（更强，更贵）']], see: ['deepseek-v4.1-flash'], fixed: true, efforts: E3 },
     minimaxqw: { list: [['MiniMax/MiniMax-M4', 'M4（支持看图）']], fixed: true, always: true, efforts: E5 },
   };
   const caps = (p) => CAPS[p] || { efforts: E3 };

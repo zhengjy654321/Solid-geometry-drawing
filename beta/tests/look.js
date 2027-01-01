@@ -53,6 +53,9 @@ const assert = require('assert');
     }
   }
 
+  step('对象列表：隐藏后眼睛上有斜杠，显示时没有');
+  await page.setViewportSize({ width: 1366, height: 800 }); await page.click('#side [data-tab=objects]'); const eye = page.locator('.olist .item .eye').first(), bar = () => eye.evaluate((e) => getComputedStyle(e, '::after').content !== 'none'); assert.ok(!(await bar())); await eye.click(); await page.waitForTimeout(350); assert.ok(await bar()); assert.ok(await page.evaluate(() => SG.app.S.objects.some((o) => o.hidden))); if (process.argv[2]) await page.screenshot({ path: process.argv[2] + '/eye.png', clip: { x: 1010, y: 70, width: 356, height: 330 } }); await eye.click(); await page.waitForTimeout(100); assert.ok(!(await bar()));
+
   step('手机：菜单、快捷操作、AI 面板都在屏幕内');
   const ph = await open({ viewport: { width: 390, height: 760 }, hasTouch: true });
   await ph.evaluate(() => { const a = SG.app; SG.AIPrompt.execute(a, [{ op: 'solid', shape: 'cube', a: 2 }]); a.fit(); a.select(a.S.objects.find((o) => o.type === 'solid').id); });

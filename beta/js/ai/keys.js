@@ -6,8 +6,12 @@
  */
 (function (SG) {
   'use strict';
-  const SHORT = { deepseek: 'DeepSeek', minimax: 'MiniMax', minimaxqw: 'MiniMax(千问)', openai: 'OpenAI' };
+  const SHORT = { deepseek: 'DeepSeek', minimax: 'MiniMax', minimaxqw: 'MiniMax(千问)', deepseekqw: 'DeepSeek(千问)', openai: 'OpenAI' };
   const caps = (p) => SG.ModelUI.caps(p);
+
+  /** 千问AI平台的 Key 各家模型通用：没填时借用已经添加的那个 */
+  const QW = ['deepseekqw', 'minimaxqw'];
+  const sibling = (ai, p) => (QW.includes(p) && ai.keys.find((k) => QW.includes(k.provider) && k.provider !== p && k.apiKey)) || null;
 
   function add(ai, k) {
     const n = Math.max(0, ...ai.keys.map((x) => +x.id.slice(1) || 0)) + 1;
@@ -66,5 +70,5 @@
     if (!f || (!f.key.apiKey && f.provider !== 'custom')) return Promise.reject(new Error('请先在"设置"中添加密钥'));
     return SG.AIClient.chat(Object.assign({}, opts, { baseUrl: f.key.baseUrl, apiKey: f.key.apiKey, provider: f.provider, model: f.model }));
   }
-  SG.Keys = { list, add, has, options, find, pick, title, chat };
+  SG.Keys = { list, add, sibling, has, options, find, pick, title, chat };
 })(globalThis.SG = globalThis.SG || {});

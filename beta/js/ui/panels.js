@@ -661,10 +661,10 @@
       list.appendChild(h('div', { class: 'grp' }, title + '（' + items.length + '）'));
       for (const o of items) {
         const row = h('div', { class: 'item' + (app.sel.includes(o.id) ? ' sel' : '') + (SG.isNoPick(S, o.id) ? ' nopick' : ''), title: SG.isNoPick(S, o.id) ? '不可选中（在属性里可以关掉）' : null, onclick: (e) => { app.select(o.id, e.shiftKey || e.ctrlKey); app.reveal([o.id]); } },
-          h('button', { class: o.hidden ? 'off' : '', title: o.hidden ? '显示' : '隐藏', onclick: (e) => { e.stopPropagation(); app.change('隐藏', () => { o.hidden = !o.hidden; }); } }, '👁'),
+          h('button', { class: 'eye' + (o.hidden ? ' off' : '') + (app._slash === o.id + 'h' ? ' just' : ''), title: o.hidden ? '已隐藏，点一下显示' : '显示中，点一下隐藏', onclick: (e) => { e.stopPropagation(); app._slash = o.id + 'h'; setTimeout(() => { app._slash = null; }, 400); app.change('隐藏', () => { o.hidden = !o.hidden; }); } }, '👁'),
           h('span', { class: 'nm', html: UI.nameHTML(S.displayName(o)) }),
           h('span', { class: 'ds' + (o.err ? ' err' : ''), title: o.err || describeDef(S, o.def) }, o.err ? '无效：' + o.err : describeDef(S, o.def)),
-          'label' in o.style ? h('button', { class: o.style.label ? '' : 'off', title: '显示/隐藏标签', onclick: (e) => { e.stopPropagation(); app.change('标签', () => { o.style.label = !o.style.label; }); } }, 'A') : null,
+          'label' in o.style ? h('button', { class: o.style.label ? '' : 'off', title: o.style.label ? '标签显示中，点一下隐藏' : '标签已隐藏，点一下显示', onclick: (e) => { e.stopPropagation(); app.change('标签', () => { o.style.label = !o.style.label; }); } }, 'A') : null,
           h('button', { title: '删除', onclick: (e) => { e.stopPropagation(); app.change('删除', () => S.remove(o.id)); } }, '✕'));
         list.appendChild(row);
       }

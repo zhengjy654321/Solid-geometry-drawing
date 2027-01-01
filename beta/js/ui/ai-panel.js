@@ -532,6 +532,7 @@
   const NOTES = {
     deepseek: 'Flash 快且便宜，能看图；Pro 更强、更贵，看不了图。',
     minimax: 'M4 能看图，始终思考、不能关闭，思考强度分五档。M4 极速版更快，价格是普通版的 2 倍，只对按量付费的 Key 开放。国内站和国际站的 Key 不通用，要和站点一致。',
+    deepseekqw: '要用千问AI平台北京地域的 Key，并先在它的模型市场里开通这两个模型。和 DeepSeek 官网是同一版模型，价格也相同，只有 Pro 的缓存命中价比官网贵。已经添加过千问的 MiniMax 时，Key 可以留空，会用同一个。',
     minimaxqw: '要用千问AI平台北京地域的 Key，并先在它的模型市场里开通 MiniMax-M4。M4 能看图，始终思考、不能关闭；没有极速版。',
     openai: '要用的模型名写在上面，用逗号隔开。',
     custom: '任何 OpenAI 兼容的接口都可以，要用的模型名写在上面，用逗号隔开。',
@@ -543,6 +544,7 @@
     const changed = () => { app.saveSettings(); app.emit('settings'); };
     const save = () => {
       const v = form && form.read();
+      if (v && !v.apiKey && !(edit && edit.id) && form.touched()) { const s = K.sibling(ai, v.provider); if (s) v.apiKey = s.apiKey; }
       if (!v || (!v.apiKey && !(edit && edit.id) && v.provider !== 'custom')) return null;
       if (!v.apiKey && edit.id) v.apiKey = edit.apiKey; // 留空：不改
       if (!v.baseUrl) return UI.toast('请填写接口地址', 'err'), false;
@@ -571,22 +573,24 @@
         site.value = base.value;
         siteRow.style.display = p.sites ? '' : 'none';
         modelRow.style.display = c.list ? 'none' : '';
+        key.placeholder = edit.id ? '不改就留空' : K.sibling(ai, prov.value) ? '留空：用已添加的千问 Key' : 'sk-...';
         note.textContent = (c.list ? '添加后可以选：' + c.list.map(([, l]) => l).join('、') + '。' : '') + (NOTES[prov.value] || '');
       };
       prov.addEventListener('change', () => { const p = SG.PROVIDERS[prov.value]; base.value = p.baseUrl; models.value = [...new Set([p.modelThink, p.modelFast])].filter(Boolean).join(', '); res.textContent = ''; sync(); });
       base.addEventListener('input', () => { site.value = base.value; });
-      form = { read: () => ({ provider: prov.value, baseUrl: base.value.trim(), apiKey: key.value.trim(), name: name.value.trim(), models: SG.ModelUI.caps(prov.value).list ? edit.provider === prov.value ? edit.models || [] : [] : models.value.split(/[,，]/).map((x) => x.trim()).filter(Boolean) }) };
+      let picked = false; prov.addEventListener('change', () => { picked = true; });
+      form = { touched: () => picked, read: () => ({ provider: prov.value, baseUrl: base.value.trim(), apiKey: key.value.trim(), name: name.value.trim(), models: SG.ModelUI.caps(prov.value).list ? edit.provider === prov.value ? edit.models || [] : [] : models.value.split(/[,，]/).map((x) => x.trim()).filter(Boolean) }) };
       const test = h('button', { class: 'btn', onclick: async () => {
         const v = form.read(), c = SG.ModelUI.caps(v.provider);
         res.textContent = '测试中…';
         try {
-          const r = await SG.AIClient.chat({ baseUrl: v.baseUrl, apiKey: v.apiKey || edit.apiKey || '', model: c.list ? c.list[0][0] : v.models[0], provider: v.provider, think: false, effort: 'low', messages: [{ role: 'user', content: '只回复两个字：成功' }] });
+          const r = await SG.AIClient.chat({ baseUrl: v.baseUrl, apiKey: v.apiKey || edit.apiKey || (K.sibling(ai, v.provider) || {}).apiKey || '', model: c.list ? c.list[0][0] : v.models[0], provider: v.provider, think: false, effort: 'low', messages: [{ role: 'user', content: '只回复两个字：成功' }] });
           res.textContent = '✓ 连接成功：' + r.content.slice(0, 20);
         } catch (e) { res.textContent = '✗ ' + e.message; }
       } }, '测试连接');
       sync();
       form.el = h('div', { class: 'key-form' }, f('接口', prov), siteRow, f('接口地址', base),
-        f('API Key', key, h('button', { class: 'btn', title: '显示 / 隐藏', onclick: () => { key.type = key.type === 'password' ? 'text' : 'password'; } }, '👁')), modelRow, f('备注名', name), note,
+        f('API Key', key, h('button', { class: 'btn eye off', title: '显示 / 隐藏', onclick: (e) => { key.type = key.type === 'password' ? 'text' : 'password'; e.currentTarget.classList.toggle('off', key.type === 'password'); } }, '👁')), modelRow, f('备注名', name), note,
         h('div', { class: 'btnrow' }, h('button', { class: 'btn primary', onclick: () => { if (save() === null) UI.toast('请填写 API Key', 'err'); } }, edit.id ? '保存修改' : '添加'), test,
           K.has(ai) ? h('button', { class: 'btn', onclick: () => { edit = null; form = null; render(); } }, '取消') : null, res));
       form.key = key;
