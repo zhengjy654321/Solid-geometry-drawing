@@ -137,7 +137,15 @@
       if (board) { v.pen = 12; v.st = pen ? 12 + pen + GAP : 8; v.qb = st ? v.st + st + GAP : pen ? 12 + pen + GAP : 12; }
       else { v.st = 8; v.pen = st ? 8 + st + GAP : 12; v.qb = pen ? v.pen + pen + GAP : v.pen; }
       for (const k in v) stage.style.setProperty('--' + k, v[k] + 'px');
+      tall();
       over();
+    };
+    /** 视角面板最高只到画布顶上（放得下就让开右上角的工作面），再多就在里面滑 */
+    const tall = () => {
+      const vc = $('viewctl'), t = $('toolopts');
+      if (!vc || !vc.offsetWidth) return;
+      const room = stage.clientHeight - (parseFloat(getComputedStyle(vc).bottom) || 0), bar = t && t.offsetHeight ? t.offsetTop + t.offsetHeight + GAP : 8;
+      vc.style.maxHeight = Math.max(120, room - (room - bar >= 340 ? bar : 8)) + 'px';
     };
     /** 右上角的"移动方向"面板：窄屏时排在画笔条和多选条下面；高度不够、会压到视角面板时挪到它左边 */
     const over = () => {

@@ -999,8 +999,38 @@
     }
     setMagnet(on) { this.app.view.magnet = on; this.app.saveSettings(); this.app.emit('magnet'); const o = this.dirFor && this.S.map.get(this.dirFor); if (o) this.showDir(o); }
     hideDir() { this.pickDir = null; if (this.dirFor) { this.dirFor = null; this.dirEl._key = null; this.dirEl.classList.add('hidden'); this.app.render(); } }
+    /** 选中截面图：在原图里闪一下它取自哪个面。look：原图不在画面里时挪过去 */
+    showSource(o, look) {
+      const g = SG.Flat.origin(this.S, o);
+      this._src = g && { id: o.id, t: performance.now() };
+      if (look && g) this.app.reveal([g.id]);
+      this.app.render();
+    }
+    drawSource(ctx) {
+      const s = this._src, o = s && this.S.map.get(s.id);
+      if (!o || o.hidden || this.app.sel.length !== 1 || this.app.sel[0] !== s.id) { this._src = null; return; }
+      const g = SG.Flat.origin(this.S, o);
+      if (!g) return;
+      const k = (performance.now() - s.t) / 1000, go = k < 2.1, a = go ? 0.5 - 0.5 * Math.cos((k / 0.7) * 2 * Math.PI) : 0.35; // 闪三下，之后留一圈淡的，直到不选它
+      const c = this.app.figs.camOf(g.id), P = (l) => l.map((p) => c.project(p)), path = (l) => { ctx.beginPath(); l.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); };
+      ctx.save(); ctx.lineJoin = ctx.lineCap = 'round'; ctx.fillStyle = ctx.strokeStyle = '#f0640a';
+      ctx.globalAlpha = 0.5 * a; for (const f of g.fills) { path(P(f)); ctx.fill(); }
+      ctx.globalAlpha = 0.25 + 0.75 * a; ctx.lineWidth = go ? 2 + 2 * a : 2; for (const l of g.lines) { path(P(l)); ctx.stroke(); }
+      const name = SG.Flat.source(o);
+      if (name && !o.def.cap) { // 截面图旁边写明取自哪里
+        const q = SG.Flat.corners(o).map((p) => this.app.figs.camOf(o.id).project(p)), x = (Math.min(...q.map((p) => p[0])) + Math.max(...q.map((p) => p[0]))) / 2, parts = SG.Renderer.parseText('取自 ' + name);
+        ctx.globalAlpha = 1; ctx.font = '600 13px "Sogeo Sans", "PingFang SC", "Microsoft YaHei", sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+        const F = (p) => { ctx.font = (p.sub ? '600 10px' : '600 13px') + ' "Sogeo Sans", "PingFang SC", "Microsoft YaHei", sans-serif'; }, W = parts.reduce((n, p) => { F(p); return n + ctx.measureText(p.t).width; }, 0);
+        let X = Math.max(12, Math.min(this.app.canvas.clientWidth - W - 12, x - W / 2)); const lo = Math.max(...q.map((p) => p[1])) + 36, Y = lo < this.app.canvas.clientHeight - 20 ? lo : Math.max(20, Math.min(...q.map((p) => p[1])) - 44);
+        ctx.fillStyle = '#c2500a'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(X - 9, Y - 12, W + 18, 24, 12) : ctx.rect(X - 9, Y - 12, W + 18, 24); ctx.fill();
+        ctx.fillStyle = '#fff'; for (const p of parts) { F(p); ctx.fillText(p.t, X, Y + (p.sub ? 4 : 0)); X += ctx.measureText(p.t).width; }
+      }
+      ctx.restore();
+      if (go) this.app.render();
+    }
     /** 画布最上层：移动方向的参考线、截面图的缩放框 */
     overlay(ctx) {
+      this.drawSource(ctx);
       const mg = this.drag && this.drag.kind === 'point' && this.drag.mag;
       if (mg) { // 吸附住了：画个圈
         const p = this.app.figs.camOf(this.drag.id).project(mg.pos);
@@ -1062,6 +1092,7 @@
       this.app.on('select', () => {
         this.syncBar();
         const s = this.app.selected();
+        if (s.length === 1 && s[0].type === 'flat') { if (!this._src || this._src.id !== s[0].id) this.showSource(s[0]); } else this._src = null;
         if (s.length === 1 && s[0].type === 'point' && this.canDir(s[0]) && this.toolId === 'select') { if (!this.pickDir) this.showDir(s[0]); } else if (s.length && !this.pickDir && !(this.dirFor && this.dirSel === this.app.sel.join())) this.hideDir(); // 选中的没换（例如选着一个面去拖点，松手时刷新了一下）就不收
       });
       this.app.on('change', () => {

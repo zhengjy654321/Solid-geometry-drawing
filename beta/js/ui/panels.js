@@ -34,7 +34,7 @@
     switch (def.kind) {
       case 'free': return '自由点';
       case 'param': return def.expr ? '= ' + SG.Params.show(S, def.expr) : '可拖动，' + Exact.fmtNum(def.min, 2) + ' ～ ' + Exact.fmtNum(def.max, 2) + (def.unit || '');
-      case 'flat': return '从平面 ' + (S.map.has(Array.isArray(def.ref) ? def.ref[0] : def.ref) ? n(def.ref) : '（已删除）') + ' 取出，' + (def.lock ? '内容已锁定' : def.lost ? '保留最后的样子（' + def.lost + '）' : '跟着原图变');
+      case 'flat': return '取自 ' + ((def.data || {}).src || '平面 ' + (S.map.has(Array.isArray(def.ref) ? def.ref[0] : def.ref) ? n(def.ref) : '')) + (S.map.has(Array.isArray(def.ref) ? def.ref[0] : def.ref) ? '' : '（已删除）') + '，' + (def.lock ? '内容已锁定' : def.lost ? '保留最后的样子（' + def.lost + '）' : '跟着原图变');
       case 'onLine': return n([def.a, def.b]) + (def.mode === 'seg' ? ' 上' : ' 所在直线上') + '的点，t = ' + (Exact.recognize(def.t, { pi: false }) || Exact.fmtNum(def.t, 3));
       case 'onPlane': return '面 ' + n(def.plane) + ' 上的点';
       case 'onCircle': return '圆上的点';
@@ -317,9 +317,13 @@
         break;
       }
       case 'flat':
+        if (SG.Flat.origin(S, o)) pane.appendChild(h('div', { class: 'btnrow' }, h('button', { onclick: () => app.ui.showSource(o, true) }, '在原图里指给我看')));
         pane.appendChild(h('div', { class: 'info' }, '平面图，不能旋转，拖动可以挪位置。' + (o.def.lost && !o.def.lock ? '原图那边：' + o.def.lost + '，所以保留着最后的样子。' : '')));
         pane.appendChild(field('大小 ' + Math.round((o.def.k || 1) * 100) + '%', h('input', { type: 'range', min: 0.2, max: 4, step: 0.05, value: o.def.k || 1, onchange: (e) => S_('调整大小', () => { SG.Flat.scale(S, o, +e.target.value); }) })));
         pane.appendChild(h('div', null, check('锁定内容（原图变它不变）', !!o.def.lock, (v) => S_('锁定内容', () => { o.def.lock = v; }))));
+        if ((o.v.data.rounds || []).length) pane.appendChild(h('div', null, check('标出圆的半径', !!o.def.radii, (v) => S_('标半径', () => { o.def.radii = v; }))));
+        pane.appendChild(h('div', null, check('带上原图里写在这个面上的文字、度量', o.def.notes !== false, (v) => S_('文字、度量', () => { o.def.notes = v; }))));
+        pane.appendChild(h('div', null, check('图下面写明取自哪个面（导出也有）', !!o.def.cap, (v) => S_('写明来源', () => { o.def.cap = v; }))));
         pane.appendChild(h('div', null, check('显示字母', st.label !== false, (v) => S_('字母', () => { st.label = v; }))));
         break;
       case 'sphere': sphereProps(app, pane, o); break;

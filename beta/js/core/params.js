@@ -123,7 +123,7 @@
   };
   const FIELD = new Set(['radius', 'r', 'r1', 'r2', 'a2', 'h', 'height', 'dist', 'distance', 'len', 'length', 'angle', 'ang', 'th', 'ph', 't', 'k', 'offset', 'x', 'y', 'z']);
   const LISTS = new Set(['coord', 'origin', 'vector', 'normal', 'pos']);
-  const SKIP = new Set(['param', 'curve', 'surface', 'ruled', 'measure', 'text', 'style', 'rename', 'delete', 'labels', 'setParam', 'moveTo', 'takeSection']);
+  const SKIP = new Set(['param', 'curve', 'surface', 'ruled', 'measure', 'text', 'style', 'rename', 'delete', 'labels', 'setParam', 'moveTo', 'takeSection', 'markRadii']);
   /** 图形的选项（顶点位置 center / v3、梯形类型 iso……）是代号，不是算式 */
   const CHOICE = new Set(Object.values(SG.Solids.T).flatMap((t) => t.params.filter((p) => p.options).map((p) => p.key)));
   /** 指令中的数值可以写成含参数的算式。做法：先代入一个带记号的数去画，再到新对象里找这个数落在哪儿，记下算式 */

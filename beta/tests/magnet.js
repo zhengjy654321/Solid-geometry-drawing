@@ -45,6 +45,12 @@ const path = require('path'), assert = require('assert');
       assert.deepStrictEqual(hit, [], w + ' ' + k);
     }
   }
+  step('视角面板展开高级设置：不出画布，标题一直在，里面能滑到底');
+  for (const [w, h] of [[1366, 720], [1180, 620], [1366, 500], [820, 1000], [390, 760], [780, 360]]) for (const bd of [false, true]) {
+    await page.setViewportSize({ width: w, height: h }); await ev((bd) => { const a = SG.app, v = document.getElementById('viewctl'); document.body.classList.toggle('side-hidden', innerWidth < 1000); if (!!a.board.on !== bd) a.board.set(bd); a.select([]); if (v.classList.contains('closed')) v.querySelector('.vc-head').click(); v.querySelector('details').open = true; }, bd); await wait(350);
+    const q = await ev(() => { const v = document.getElementById('viewctl'), b = v.querySelector('.vc-body'), r = v.getBoundingClientRect(), s = document.getElementById('stage').getBoundingClientRect(), hd = v.querySelector('.vc-head').getBoundingClientRect(); b.scrollTop = 9999; const L = v.querySelector('details').lastElementChild.getBoundingClientRect(); return { on: !!SG.app.board.on, in: r.top >= s.top - 1 && r.bottom <= s.bottom + 1 && r.left >= s.left - 1, head: hd.top >= r.top - 1 && hd.height > 20, end: L.bottom <= r.bottom + 1 && L.top >= hd.bottom - 1 }; }); assert.deepStrictEqual(q, { on: bd, in: true, head: true, end: true }, w + 'x' + h + JSON.stringify(q));
+  }
+  await ev(() => SG.app.board.set(false)); await page.setViewportSize({ width: 1180, height: 560 }); await wait(300); await ev(() => { document.querySelector('#viewctl .vc-body').scrollTop = 0; }); { const r = await ev(() => { const q = document.querySelector('#viewctl .vc-body').getBoundingClientRect(); return [q.left + q.width / 2, q.bottom - 30]; }); await page.mouse.move(...r); await page.mouse.wheel(0, 200); await wait(300); assert.ok(await ev(() => document.querySelector('#viewctl .vc-body').scrollTop) > 20, '滚轮能滑'); } if (process.argv[2]) await page.screenshot({ path: process.argv[2] + '/vc2.png' });
   assert.deepStrictEqual(errors, []);
   console.log('magnet test passed');
   await b.close();

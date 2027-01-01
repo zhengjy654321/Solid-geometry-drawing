@@ -326,7 +326,7 @@
       const q = this.app.C.flats || []; // AI 指令里要求取出的截面
       if (q.length) {
         this.app.C.flats = [];
-        for (const x of q) { try { this.placeFlat(this.addFlat(x.ref, x.name)); } catch (e) { SG.UI.toast('截面没有取出来：' + e.message, 'err'); } }
+        for (const x of q) { try { const o = this.addFlat(x.ref, x.name); if (x.radii) o.def.radii = true; this.placeFlat(o); } catch (e) { SG.UI.toast('截面没有取出来：' + e.message, 'err'); } }
       }
       if (!S.figs.length) {
         if (this._top) { this._top = false; this.app.cam.setPose(this._pose || { mode: 'ortho', az: 32, el: 18, yaw: 0, base: null }); this.app.emit('viewmode'); this.app.emit('viewbase'); } // 画布清空前正看着截面图：视角换回来

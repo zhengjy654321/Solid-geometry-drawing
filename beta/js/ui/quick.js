@@ -231,8 +231,16 @@
     if (takeRef) add('取出截面图', () => app.figs.takeFlat(takeRef));
     if (n === 1 && sel[0].type === 'flat') {
       const o = sel[0];
+      if (app.ui.resize === o.id) { // 正在调大小：只留相关的，免得挡住四角的圆点
+        A.length = 0;
+        add('✓ 大小调好了', () => app.ui.setResize(null));
+        if ((o.def.k || 1) !== 1) add('恢复原大小', run('恢复大小', () => () => { SG.Flat.scale(S, o, 1); }, true));
+        return A;
+      }
+      if (SG.Flat.origin(S, o)) add('在原图里指给我看', () => app.ui.showSource(o, true));
+      if ((o.v.data.rounds || []).length) add(o.def.radii ? '不标半径' : '标出圆的半径', run('标半径', () => () => { o.def.radii = !o.def.radii; }, true));
       add(o.def.lock ? '🔗 跟着原图变' : '📌 锁定内容（原图变它不变）', run('截面图', () => () => { o.def.lock = !o.def.lock; }, true));
-      add(app.ui.resize === o.id ? '✓ 大小调好了' : '⤢ 调整大小', () => app.ui.setResize(app.ui.resize === o.id ? null : o.id));
+      add('⤢ 调整大小', () => app.ui.setResize(o.id));
       if ((o.def.k || 1) !== 1) add('恢复原大小', run('恢复大小', () => () => { SG.Flat.scale(S, o, 1); }, true));
       add(o.style.label === false ? '显示字母' : '隐藏字母', run('字母', () => () => { o.style.label = o.style.label === false; }, true));
     }

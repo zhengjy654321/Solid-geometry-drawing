@@ -584,8 +584,17 @@
   /** 取出截面：等图形画好后由 figs 处理 */
   C.op_takeSection = function (c) {
     const ref = this.plane(c.plane || c.section || err('请指定平面 plane'));
-    (this.flats = this.flats || []).push({ ref, name: c.name });
+    (this.flats = this.flats || []).push({ ref, name: c.name, radii: !!c.radii });
     return null;
+  };
+  /** 在截面图里标出圆的半径（target 省略时为全部截面图；刚要求取出、还没画好的也算） */
+  C.op_markRadii = function (c) {
+    const on = c.show !== false, all = this.S.objects.filter((o) => o.type === 'flat'), wait = this.flats || [], t = c.target;
+    const hit = all.filter((o) => !t || o.name === t || o.id === t), later = wait.filter((x) => !t || x.name === t);
+    if (!hit.length && !later.length) err(t ? '没有截面图 ' + t : '还没有取出截面图，先用 takeSection');
+    for (const o of hit) o.def.radii = on;
+    for (const x of later) x.radii = on;
+    return hit[0] || null;
   };
 
   SG.Shapes = { compile, num, silhouette, meshOf, orient, earcut, weld };

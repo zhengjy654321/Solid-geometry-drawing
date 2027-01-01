@@ -111,6 +111,7 @@
         this.obliqueNote = h('div', { class: 'vc-hint' }, '斜二测画法只能水平转动，且总以底面 xOy 为基准；俯仰角、基准面需切换回普通视图'),
         h('label', { class: 'vc-check' }, this.upCb, '保持正立（z 轴或基准面法线朝上，俯仰不超过 90°，不能翻过头顶）'),
         h('label', { class: 'vc-check' }, this.lockCb, '用手指 / 鼠标拖动画布旋转时锁定方向（每次只横转或只竖转）'));
+      this.adv.addEventListener('toggle', () => { if (this.adv.open) requestAnimationFrame(() => this.adv.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); });
       this.body.appendChild(this.adv);
       this.applyOpen();
     }
