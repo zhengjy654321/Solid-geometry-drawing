@@ -17,6 +17,7 @@ L = X or L
 if L: x = L[-1 if sys.argv[2:] == ['last'] else 0]; print((x[0] + x[2]) // 2, (x[1] + x[3]) // 2)
 PY
 ); [ -n "$xy" ] && break; sleep 3; done; if [ -n "$xy" ]; then echo "  点“$1” → $xy"; adb shell input tap $xy; sleep 4; else echo "  没找到“$1”"; grep -o ' text="[^"]\+"' u.xml | head -30 | tr '\n' ' '; echo; fi; }
+enter() { adb shell input keyevent 66; sleep 4; } # 回车：点窗口里的主要按钮
 top() { adb shell dumpsys activity activities | grep -m1 -i "topResumedActivity\|mResumedActivity" | grep -o "u0 [^ ]*" | cut -c4-; }
 open() { adb shell am start -n $P/.MainActivity > /dev/null; sleep 4; }
 want() { t=$(top); if echo "$t" | grep -qi "$2"; then echo "✓ $1（前面的是 $t）"; else echo "✗ $1（前面的是 $t）"; bad=1; fi; }
@@ -28,10 +29,10 @@ adb logcat -c; open; sleep 12; shot 打开; want 能打开 $P
 tap 官网; sleep 5; shot 点官网; want "点官网跳到浏览器" "chrome\|browser\|ResolverActivity"
 open; tap 确认; shot 关掉公告
 tap 立体几何绘图器; sleep 3; shot 点图标; want "点左上角图标跳到浏览器" "chrome\|browser\|ResolverActivity"; open
-tap 立体; shot 立体菜单; tap 正方体; shot 正方体; tap 确定 last; shot 画好
+tap 立体; shot 立体菜单; tap 正方体; shot 正方体; enter; shot 画好
 share() { want "$1弹出系统分享" "chooser\|resolver"; shot "$1"; adb shell input keyevent BACK; sleep 2; open; }
-tap 保存; tap 保存 last; sleep 3; share 保存
+tap 保存; enter; sleep 3; share 保存
 tap "导出 ▾"; shot 导出菜单; tap "导出 PNG 图片"; sleep 4; share 导出图片
-tap "导出 ▾"; tap "可交互网页…"; shot 网页窗口; tap 导出 last; sleep 6; share 导出网页
+tap "导出 ▾"; tap "可交互网页…"; shot 网页窗口; enter; sleep 6; share 导出网页
 adb logcat -d | grep -i "Capacitor" | grep -v nativeloader | tail -60 > shots/log.txt
 grep -i "uncaught\|保存失败\|error" shots/log.txt | head; exit $bad
