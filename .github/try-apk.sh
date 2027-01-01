@@ -30,7 +30,7 @@ adb shell am force-stop $P; adb shell screenrecord --time-limit 9 --size 540x120
 adb logcat -c; open; sleep 12; shot 打开; want 能打开 $P
 tap 官网; sleep 5; shot 点官网; want "点官网跳到浏览器" "chrome\|browser\|ResolverActivity"
 open; tap 确认; shot 关掉公告
-tap 立体几何绘图器; sleep 3; shot 点图标; want "点左上角图标跳到浏览器" "chrome\|browser\|ResolverActivity"; open
+tap SOGEO; sleep 3; shot 点图标; want "点左上角图标跳到浏览器" "chrome\|browser\|ResolverActivity"; open
 tap 立体; shot 立体菜单; tap 正方体; shot 正方体; enter; shot 画好
 share() { want "$1弹出系统分享" "chooser\|resolver"; shot "$1"; adb shell input keyevent BACK; sleep 2; open; }
 tap 保存; enter; sleep 3; share 保存
