@@ -297,13 +297,13 @@
       }
     }
     /** 有多个图形时：整页（图形和字迹）一起缩放、平移到屏幕中间 */
-    fitPage() {
+    fitPage(top) {
       const cam = this.cam, W = this.canvas.clientWidth, H = this.canvas.clientHeight;
       cam.setSize(W, H);
       this.ink.settle();
       const bs = this.figs.list.map((f) => this.figs.box(f.id)).concat(this.ink.strokes.map((s) => this.ink.box(s))).filter(Boolean);
       if (!bs.length) return;
-      const b = SG.Ink.unionAll(bs), k = Math.max(3 / cam.scale, Math.min(3, (W * 0.86) / Math.max(1, b[2] - b[0]), (H * 0.74) / Math.max(1, b[3] - b[1])));
+      const b = SG.Ink.unionAll(bs), k = Math.max((top ? 0.2 : 3) / cam.scale, Math.min(top || 3, (W * 0.86) / Math.max(1, b[2] - b[0]), (H * 0.74) / Math.max(1, b[3] - b[1])));
       const cx = cam.cx, cy = cam.cy;
       cam.scale *= k;
       cam.panX += -((b[0] + b[2]) / 2 - cx) * k - (cx - W / 2);
@@ -342,6 +342,35 @@
       this.cam.panY += this.canvas.clientHeight / 2 - (b[1] + b[3]) / 2;
       const f = this.S.figOf(ids[0]);
       if (f) this.figs.flash(f);
+      this.render();
+      this.autosave();
+    }
+    /** 适应 / 对准：把画布上的全部东西（图形、截面图、文字、字迹）放到屏幕中间，都看得见 */
+    gather() {
+      if (this.figs.list.length > 1) for (let i = 0; i < 3; i++) { this.fitPage(200); this.draw(); } // 一次到位：缩得再小也放得回来
+      else if (this.S.objects.some((o) => o.v && !o.hidden && o.type !== 'param')) this.fit();
+      const cam = this.cam, W = this.canvas.clientWidth, H = this.canvas.clientHeight, vc = document.getElementById('viewctl');
+      const res = vc && !vc.classList.contains('closed') && vc.offsetWidth && W > 500 ? vc.offsetWidth + 16 : 0, mx = Math.min(40, W * 0.06), R = [mx, Math.min(64, H * 0.1), W - res - mx, H - Math.min(64, H * 0.1)];
+      const isText = (id) => { const o = this.S.map.get(id); return o && (o.type === 'point' || o.type === 'measure' || o.type === 'mark' || o.type === 'flat'); };
+      for (let i = 0; i < 4; i++) { // 字的大小不随缩放变，多量几次
+        this.ink.settle();
+        if (SG.TextUI) SG.TextUI.settle(this);
+        this.draw();
+        // 每项 [基准 x, y, 左, 上, 右, 下]：基准随缩放走，四边离基准的距离里，图形随缩放、字的大小不变（fix）
+        const hard = [this.screenBox(this.S.objects.filter((o) => !o.hidden).map((o) => o.id))].concat(this.ink.strokes.map((s) => this.ink.box(s))).filter((b) => b && b.every(isFinite));
+        const soft = this.dl.hits.labels.filter((l) => isText(l.id)).map((l) => { const c = (this.S.map.get(l.of || l.id) || {}).type === 'point', x = c ? l.x + l.w / 2 : l.x, y = l.y + l.h / 2; return [x, y, l.x - x, -l.h / 2, l.x + l.w - x, l.h / 2]; });
+        if (!hard.length && !soft.length) break;
+        const cx = cam.cx, cy = cam.cy, span = (k) => SG.Ink.unionAll(hard.map((b) => [(b[0] - cx) * k, (b[1] - cy) * k, (b[2] - cx) * k, (b[3] - cy) * k]).concat(soft.map(([x, y, l, t, r, d]) => [(x - cx) * k + l, (y - cy) * k + t, (x - cx) * k + r, (y - cy) * k + d])));
+        const b = span(1), rw = R[2] - R[0], rh = R[3] - R[1], big = Math.max(b[2] - b[0], b[3] - b[1]);
+        if (b[0] + cx >= R[0] - 1 && b[1] + cy >= R[1] - 1 && b[2] + cx <= R[2] + 1 && b[3] + cy <= R[3] + 1 && (i || this.S.objects.length)) break;
+        let k = this.S.objects.length || big > 150 ? 1 : 240 / Math.max(1, big);
+        const ok = (q) => { const u = span(q); return u[2] - u[0] <= rw && u[3] - u[1] <= rh; };
+        if (!ok(k)) { let lo = Math.min(k, 0.2 / cam.scale), hi = k; for (let n = 0; n < 40; n++) { const m = (lo + hi) / 2; if (ok(m)) lo = m; else hi = m; } k = lo; }
+        const u = span(k);
+        cam.scale *= k;
+        cam.panX += (R[0] + R[2]) / 2 - cx - (u[0] + u[2]) / 2;
+        cam.panY += (R[1] + R[3]) / 2 - cy - (u[1] + u[3]) / 2;
+      }
       this.render();
       this.autosave();
     }

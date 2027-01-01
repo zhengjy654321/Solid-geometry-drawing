@@ -203,7 +203,7 @@
       if (app.figs.list.length < 2) app.fit(); else { app.figs.flash(); app.autosave(); }
       app.emit('viewmode');
     },
-    fit: () => app.fit(),
+    fit: () => app.gather(),
     toggleLabels: () => app.emit('toggleLabels'),
     ai: () => { setPanel(true); switchTab('ai'); },
     togglePanel: () => setPanel(document.body.classList.contains('side-hidden')),

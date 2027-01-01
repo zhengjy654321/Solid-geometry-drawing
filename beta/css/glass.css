@@ -253,6 +253,9 @@ body.board.side-hidden #boardrail { border-radius: 14px 0 0 14px; opacity: .92; 
 
 #viewctl { display: flex; flex-direction: column; touch-action: pan-y; } #viewctl .vc-head { flex: none; } #viewctl .vc-body { flex: 0 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; }
 
+#aimbtn { position: absolute; right: 54px; bottom: 12px; z-index: 10; width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border-radius: 13px; color: var(--text); background: var(--float); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border: 1px solid var(--rim); box-shadow: 0 0 0 .5px rgba(22, 40, 80, .12), var(--sh1); } #aimbtn::before { content: none !important; } #aimbtn:hover { color: var(--accent); } #aimbtn:active { transform: scale(.93); }
+body.board-dark #aimbtn { background: rgba(12, 30, 24, .74); border-color: rgba(255, 255, 255, .18); color: #edf5f0; } @media (max-width: 1000px) { body.board #aimbtn { display: none; } }
+
 /* ---------------- 窄屏 */
 @media (min-width: 701px) { body :is(#quickbar, #joystick), body.pen-hand :is(#quickbar, #joystick), body.board.pen-hand :is(#quickbar, #joystick), body.board.pen-hand:not(.pen-on) :is(#quickbar, #joystick) { bottom: var(--qb); } #stage:has(#viewctl.closed) #quickbar, body:not(.board) #stage:has(#viewctl.closed) #penbar { right: 128px; } }
 body.board.pen-vis:not(.pen-on) #status { bottom: var(--st); }

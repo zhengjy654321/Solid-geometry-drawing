@@ -1549,7 +1549,7 @@
       }
       const map = { v: 'select', p: 'point', s: 'segment', g: 'polygon', m: 'midpoint', t: 'text' };
       if (map[k]) { this.setTool(map[k]); return; }
-      if (k === 'f' || k === 'F') { app.fit(); return; }
+      if (k === 'f' || k === 'F') { app.gather(); return; }
       if (k === 'l' || k === 'L') { app.emit('toggleLabels'); return; }
     }
   }

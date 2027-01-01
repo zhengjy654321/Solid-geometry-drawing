@@ -37,7 +37,7 @@
       app.canvas.parentElement.appendChild(this.bar);
       const B = (label, title, fn) => h('button', { title, onclick: fn }, label);
       this.bar.append(
-        B('↶', '撤销', () => app.undo()), B('↷', '重做', () => app.redo()), B('适应', '把内容放到屏幕中间', () => app.fit()), B('Aa', '显示 / 隐藏点的标签', () => app.emit('toggleLabels')),
+        B('↶', '撤销', () => app.undo()), B('↷', '重做', () => app.redo()), B('适应', '把内容放到屏幕中间', () => app.gather()), B('Aa', '显示 / 隐藏点的标签', () => app.emit('toggleLabels')),
         this.menuBtn = B('☰ 菜单', '新建、打开、保存、导出、视图、显示、设置、帮助……', () => this.menu()), B('⚙ 板面', '板面颜色、线条粗细、字号', () => this.settings()), B('✕ 退出黑板', '回到普通界面', () => this.set(false)));
       // 右侧贴边的一条标签：平时几乎不占地方，点一下打开对应的面板
       this.rail = h('div', { id: 'boardrail' }, [['props', '属性'], ['objects', '对象'], ['measures', '度量'], ['problem', '题目'], ['controls', '控件'], ['ai', 'AI']].map(([t, l]) => h('button', { 'data-t': t, title: '打开“' + l + '”面板', onclick: () => hooks.panel(t) }, l)));
