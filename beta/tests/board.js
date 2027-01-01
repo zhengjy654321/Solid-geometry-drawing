@@ -26,7 +26,8 @@ const shots = process.argv[2];
   await wait(150);
 
   step('进入黑板：全屏、收起顶栏和右侧栏、画笔工具条出现，颜色都看得清');
-  await page.click('#topbar button[data-act="board"]'); await wait(300); await rect();
+  await ev(() => SG.app.ui.setTool('midpoint')); await page.click('#topbar button[data-act="board"]'); await wait(300); await rect();
+  assert.deepStrictEqual(await ev(() => [SG.app.ui.toolId, SG.app.ink.on]), ['midpoint', false], '进黑板不换工具'); await page.keyboard.press('Escape'); await ev(() => SG.app.ink.setOn(true)); await wait();
   assert.ok(!(await page.isVisible('#topbar')) && !(await page.isVisible('#side')) && await page.isVisible('#penbar') && await page.isVisible('#toolbar') && await page.isVisible('#boardbar'));
   assert.ok(await ev(() => !!document.fullscreenElement));
   const area = await ev(() => { const c = document.getElementById('cv').getBoundingClientRect(); return [c.width / innerWidth, c.height / innerHeight]; });

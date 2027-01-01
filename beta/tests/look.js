@@ -39,7 +39,7 @@ const assert = require('assert');
   step('各种窗口宽度：顶栏不出界，底部几条不重叠，左侧工具都看得见');
   for (const [w, h] of [[1920, 950], [1366, 650], [1280, 680], [1150, 700], [1024, 700]]) {
     await page.setViewportSize({ width: w, height: h }); await page.evaluate(() => { const a = SG.app; a.ink.setOn(true); a.ink.set('tool', 'pen'); }); await page.waitForTimeout(600);
-    const e = await page.evaluate(() => { const q = (s) => document.querySelector(s).getBoundingClientRect(), hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2; return [q('[data-act=help]').right < q('#topbar').right && [...document.querySelectorAll('#topbar .lbl, #topbar .group > button')].every((x) => x.offsetHeight < 40), !hit(q('#penbar'), q('#status')), !hit(q('#penbar'), q('#viewctl')), q('#toolbar .cat[title="画笔"]').bottom < innerHeight]; });
+    const e = await page.evaluate(() => { const q = (s) => document.querySelector(s).getBoundingClientRect(), hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2; const ds = [...document.querySelectorAll('#penbar .dot')].map((x) => x.getBoundingClientRect()); return [ds.every((r, i) => !i || r.top > ds[i - 1].bottom || r.left - ds[i - 1].right >= 5) && q('[data-act=help]').right < q('#topbar').right && [...document.querySelectorAll('#topbar .lbl, #topbar .group > button')].every((x) => x.offsetHeight < 40), !hit(q('#penbar'), q('#status')), !hit(q('#penbar'), q('#viewctl')), q('#toolbar .cat[title="画笔"]').bottom < innerHeight]; });
     assert.deepStrictEqual(e, [true, true, true, true], w + ' ' + e); await page.evaluate(() => SG.app.ink.setOn(false));
   }
 

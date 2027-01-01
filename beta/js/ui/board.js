@@ -117,7 +117,7 @@
             if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock(['Escape']).catch(() => {});
           }).catch(() => {});
         }
-        app.ink.setOn(true);
+        app.ink.syncBar(); // 不换工具：原来在用什么就还用什么，画笔工具条摆在下面随时可点
       } else {
         if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
         if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock();
