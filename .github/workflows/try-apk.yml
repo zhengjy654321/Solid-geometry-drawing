@@ -1,0 +1,37 @@
+name: 试装 APK
+
+# 手动运行：把 Releases 里某个版本的 APK 装到虚拟手机上试一遍，截图在运行结果的 shots 里。
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: '要试的版本，如 v2.0.1', required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: 下载两个版本
+        env: { TAG: '${{ inputs.tag }}' }
+        run: |
+          U=https://github.com/${{ github.repository }}/releases/download
+          curl -fsSL -o old.apk "$U/v1.0.4/Sogeo.apk"; curl -fsSL -o Sogeo.apk "$U/$TAG/Sogeo.apk"; ls -l *.apk
+      - name: 打开硬件加速
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash .github/try-apk.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots }
