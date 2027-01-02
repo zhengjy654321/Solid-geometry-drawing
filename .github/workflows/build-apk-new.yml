@@ -101,6 +101,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
           script: bash .github/try-apk.sh
       - uses: actions/upload-artifact@v4
         if: always()

@@ -4,10 +4,12 @@ name: 试装 APK
 on:
   workflow_dispatch:
     inputs:
-      tag: { description: '要试的版本，如 v2.0.1', required: true }
+      tag: { description: '要试的版本，如 v2.0.1' }
+      run: { description: '或者：打包那次运行的编号（还没发布时用）' }
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   try:
@@ -15,7 +17,11 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: inputs.run != ''
+        with: { name: apk, run-id: '${{ inputs.run }}', github-token: '${{ github.token }}' }
       - name: 下载两个版本
+        if: inputs.tag != ''
         env: { TAG: '${{ inputs.tag }}' }
         run: |
           U=https://github.com/${{ github.repository }}/releases/download
@@ -31,6 +37,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
           script: bash .github/try-apk.sh
       - uses: actions/upload-artifact@v4
         if: always()
