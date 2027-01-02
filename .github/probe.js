@@ -8,6 +8,8 @@ const { execSync } = require('child_process'), WS = require('ws');
   await send('Network.enable'); await send('Log.enable');
   const ev = async (e) => { const r = await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); console.log('  ' + e.slice(0, 70) + ' →', JSON.stringify(r.exceptionDetails || r.result.value)); };
   await ev('location.href + " " + navigator.userAgent'); await ev('navigator.onLine'); await ev('JSON.stringify(window.SG_BUILD) + " " + SG.UI.isApp()'); await ev('SG.Notice.why ? SG.Notice.why() : ""');
+  await ev('JSON.stringify(performance.getEntriesByType("resource").filter((e) => e.name.includes("notice.json")).map((e) => [Math.round(e.startTime), Math.round(e.duration), e.responseStatus, e.transferSize, Math.round(e.domainLookupEnd - e.domainLookupStart), Math.round(e.connectEnd - e.connectStart)])) + " 页面载入 " + Math.round(performance.getEntriesByType("navigation")[0].loadEventEnd)');
+  await ev('String(localStorage.getItem("sogeo.notice")).slice(0, 90)');
   for (const u of ['https://sogeomath.github.io/notice.json', 'https://api.deepseek.com/', 'https://www.baidu.com/']) await ev('(async () => { const t = Date.now(); try { const r = await fetch("' + u + '", { mode: "' + (u.includes('sogeo') ? 'cors' : 'no-cors') + '" }); return r.type + " " + r.status + " " + (Date.now() - t) + "ms"; } catch (e) { return String(e) + " " + (Date.now() - t) + "ms"; } })()');
   ws.close();
 })().catch((e) => console.log('  查不了：' + e.message));
