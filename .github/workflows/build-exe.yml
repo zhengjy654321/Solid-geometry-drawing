@@ -23,6 +23,8 @@ jobs:
         run: |
           mkdir www && cp -r ../new/app/{index.html,css,js,fonts,docs,version.txt} www/ && echo "画图器版本 $(cat www/version.txt)"
           npm pkg set version=2.0.${{ github.run_number }}
+          # 告诉画图器自己是哪一版，联网后才知道有没有更新的
+          sed -i '0,/<head>/s//<head><script>window.SG_BUILD={kind:"win",v:"2.0.${{ github.run_number }}"}<\/script>/' www/index.html && grep -c 'SG_BUILD={kind:"win"' www/index.html
       - name: 打包
         env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
         run: npm i --no-audit --no-fund && npx electron-builder --win --publish never && ls -l dist/*.exe

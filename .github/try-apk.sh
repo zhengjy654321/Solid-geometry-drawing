@@ -36,5 +36,12 @@ share() { want "$1弹出系统分享" "chooser\|resolver"; shot "$1"; adb shell 
 tap 保存; enter; sleep 3; share 保存
 tap "导出 ▾"; shot 导出菜单; tap "导出 PNG 图片"; sleep 4; share 导出图片
 tap "导出 ▾"; tap "可交互网页…"; shot 网页窗口; enter; sleep 6; share 导出网页
+# 联网通知：铃铛里能看到版本情况（真的去官网读）；再换成自称 2.0.1 的那个，应当提醒更新
+if [ -f remind-test.apk ]; then
+  have() { dump; if grep -q "$1" u.xml; then echo "✓ $2"; else echo "✗ $2"; bad=1; grep -o ' text="[^"]\+"' u.xml | head -40 | tr '\n' ' '; echo; fi; }
+  adb shell am force-stop $P; open; sleep 9; tap 确认; tap 公告; adb shell input swipe 540 1700 540 500; sleep 2; shot 铃铛; have "已是最新" "从官网读到了最新版本号"
+  adb install -r -d remind-test.apk > /dev/null; adb shell am force-stop $P; open; sleep 12; shot 更新提醒; have "有新版本" "旧版打开时提醒更新"
+  tap "下载安卓版"; sleep 5; shot 点下载; want "点下载跳到浏览器" "chrome\|browser\|ResolverActivity\|documentsui"
+fi
 adb logcat -d | grep -i "Capacitor" | grep -v nativeloader | tail -60 > shots/log.txt
 grep -i "uncaught\|保存失败\|error" shots/log.txt | head; exit $bad
