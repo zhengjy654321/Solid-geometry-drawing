@@ -63,6 +63,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk ../Sogeo.apk
           # 另做一个自称 2.0.1 的，只用来试“有新版本”的提醒，不发布
           sed -i 's/SG_BUILD={kind:"apk",v:"[0-9.]*"/SG_BUILD={kind:"apk",v:"2.0.1"/' app/src/main/assets/public/index.html && grep -c 'v:"2.0.1"' app/src/main/assets/public/index.html
+          node -e "const f='app/src/main/assets/capacitor.config.json',c=JSON.parse(fs.readFileSync(f));c.android=Object.assign(c.android||{},{webContentsDebuggingEnabled:true,loggingBehavior:'production'});fs.writeFileSync(f,JSON.stringify(c))" # 试用包可以连上去看报错
           ./gradlew assembleRelease --no-daemon \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \

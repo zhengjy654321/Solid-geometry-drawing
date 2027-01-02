@@ -42,7 +42,7 @@ if [ -f remind-test.apk ]; then
   net() { adb shell 'echo | nc -w 6 sogeomath.github.io 443 > /dev/null 2>&1 && echo 通 || echo 不通' | tr -d '\r'; }
   for i in 1 2 3 4 5 6; do N=$(net); [ "$N" = 通 ] && break; sleep 5; done; echo "  虚拟手机到官网的网络：$N"; adb shell dumpsys package $P | grep -m1 'permission.INTERNET'
   adb logcat -c; adb shell am force-stop $P; open; sleep 9; tap 确认; tap 公告; adb shell input swipe 540 1700 540 500; sleep 2; shot 铃铛; have "已是最新" "从官网读到了最新版本号"
-  adb install -r -d remind-test.apk > /dev/null; adb shell am force-stop $P; open; sleep 12; shot 更新提醒; have "有新版本" "旧版打开时提醒更新"
+  adb install -r -d remind-test.apk > /dev/null; adb shell am force-stop $P; open; sleep 12; (npm i --no-save --silent ws; timeout 60 node .github/probe.js) 2>&1 | tee shots/probe.txt; shot 更新提醒; have "有新版本" "旧版打开时提醒更新"
   tap "下载安卓版"; sleep 5; shot 点下载; want "点下载跳到浏览器" "chrome\|browser\|ResolverActivity\|documentsui"
 fi
 adb logcat -d | grep -iE "chromium|cr_|net_error|NetworkSecurity" | tail -60 > shots/net.txt
